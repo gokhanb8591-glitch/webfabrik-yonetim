@@ -87,7 +87,7 @@ function site_temizle(array $alanlar, mixed $v): array
 function site_bolum(string $k): array { return site_sema()[$k] ?? throw new Hata('hata.bulunamadi', 404); }
 function uc_s_icerik(): never
 {
-    yonetici_sart(); site_kur();
+    yonetici_sart('site'); site_kur();
     yanit(['schema' => site_sema(), 'content' => site_icerik(), 'unread' => (int) Wf::q("SELECT COUNT(*) FROM site_messages WHERE state = 'new'")->fetchColumn()]);
 }
 function site_yaz(string $k, array $v): void
@@ -102,24 +102,26 @@ function site_yaz(string $k, array $v): void
 }
 function uc_s_kaydet(string $k): never
 {
-    yonetici_sart(); $b = site_bolum($k); site_kur();
+    yonetici_sart('site'); $b = site_bolum($k); site_kur();
     $g = govde()['data'] ?? null;
     if (!is_array($g)) throw new Hata('hata.govde');
     site_yaz($k, site_temizle($b['alanlar'], $g));
+    iz('site.save', 'site', null, $b['ad']);
     yanit(['data' => site_icerik()[$k]]);
 }
 function uc_s_gecmis(string $k): never
 {
-    yonetici_sart(); site_bolum($k); site_kur();
+    yonetici_sart('site'); site_bolum($k); site_kur();
     yanit(['history' => array_map(fn($r) => ['id' => (int) $r['id'], 'at' => ms($r['at'])], Wf::q('SELECT id, at FROM site_history WHERE k = ? ORDER BY id DESC', [$k])->fetchAll())]);
 }
 /** Eski hâle döner. Şimdiki hâl de geçmişe girer; geri dönüş de geri alınabilir. */
 function uc_s_geri(string $k): never
 {
-    yonetici_sart(); $b = site_bolum($k); site_kur();
+    yonetici_sart('site'); $b = site_bolum($k); site_kur();
     $j = Wf::q('SELECT body FROM site_history WHERE k = ? AND id = ?', [$k, (int) (govde()['id'] ?? 0)])->fetchColumn();
     if ($j === false) throw new Hata('hata.bulunamadi', 404);
     site_yaz($k, site_temizle($b['alanlar'], json_decode($j, true)));
+    iz('site.restore', 'site', null, $b['ad']);
     yanit(['data' => site_icerik()[$k]]);
 }
 
@@ -133,7 +135,7 @@ function medya_klasoru(): string
 /** Görsel, isteğin gövdesi olarak gelir. Yeniden kodlanır: içindeki konum ve cihaz bilgisi silinir, resim dışında bir şey saklanamaz. */
 function uc_s_gorsel_yukle(): never
 {
-    yonetici_sart();
+    yonetici_sart('site');
     $ham = (string) file_get_contents('php://input', false, null, 0, SITE_GORSEL_EN + 1);
     if (strlen($ham) > SITE_GORSEL_EN) throw new Hata('hata.medya_buyuk', 413);
     $b = @getimagesizefromstring($ham);
@@ -147,21 +149,23 @@ function uc_s_gorsel_yukle(): never
     $webp = function_exists('imagewebp'); $ad = gmdate('Ymd') . '-' . bin2hex(random_bytes(6)) . ($webp ? '.webp' : '.png'); $yol = medya_klasoru() . '/' . $ad;
     if (!($webp ? @imagewebp($r, $yol, 84) : @imagepng($r, $yol))) throw new Hata('hata.medya_yazilamadi', 500);
     @chmod($yol, 0644);
+    iz('image.add', 'site', null, $ad);
     yanit(['url' => '/medya/' . $ad, 'width' => imagesx($r), 'height' => imagesy($r)], 201);
 }
 function uc_s_gorseller(): never
 {
-    yonetici_sart();
+    yonetici_sart('site');
     $f = glob(medya_klasoru() . '/*.{webp,png,jpg}', GLOB_BRACE) ?: []; usort($f, fn($a, $b) => filemtime($b) <=> filemtime($a));
     $kul = json_encode(site_icerik(), JSON_UNESCAPED_SLASHES);
     yanit(['images' => array_map(fn($y) => ['url' => '/medya/' . basename($y), 'size' => filesize($y), 'at' => filemtime($y) * 1000, 'used' => str_contains($kul, '/medya/' . basename($y))], array_slice($f, 0, 500))]);
 }
 function uc_s_gorsel_sil(string $ad): never
 {
-    yonetici_sart(); $y = medya_klasoru() . '/' . $ad;
+    yonetici_sart('site'); $y = medya_klasoru() . '/' . $ad;
     if (!is_file($y)) throw new Hata('hata.bulunamadi', 404);
     if (str_contains(json_encode(site_icerik(), JSON_UNESCAPED_SLASHES), '/medya/' . $ad)) throw new Hata('hata.medya_kullanimda', 409);
     if (!@unlink($y)) throw new Hata('hata.medya_yazilamadi', 500);
+    iz('image.delete', 'site', null, $ad);
     yanit();
 }
 
@@ -183,20 +187,21 @@ function uc_mesaj(): never
 }
 function uc_s_mesajlar(): never
 {
-    yonetici_sart(); site_kur();
+    yonetici_sart('mesaj'); site_kur();
     yanit(['messages' => array_map('mesaj_gorunum', Wf::q('SELECT * FROM site_messages ORDER BY id DESC LIMIT 500')->fetchAll())]);
 }
 function mesaj_bul(int $id): array { return Wf::q('SELECT * FROM site_messages WHERE id = ?', [$id])->fetch() ?: throw new Hata('hata.bulunamadi', 404); }
 function uc_s_mesaj_guncelle(int $id): never
 {
-    yonetici_sart(); site_kur(); $r = mesaj_bul($id); $g = govde();
+    yonetici_sart('mesaj'); site_kur(); $r = mesaj_bul($id); $g = govde();
     $d = in_array($g['state'] ?? '', ['new', 'read', 'done'], true) ? $g['state'] : $r['state'];
     Wf::q('UPDATE site_messages SET state = ?, note = ? WHERE id = ?', [$d, array_key_exists('note', $g) ? alan('note', 1000) : $r['note'], $id]);
     yanit(['message' => mesaj_gorunum(mesaj_bul($id))]);
 }
 function uc_s_mesaj_sil(int $id): never
 {
-    yonetici_sart(); site_kur(); mesaj_bul($id);
+    yonetici_sart('mesaj'); site_kur(); mesaj_bul($id);
     Wf::q('DELETE FROM site_messages WHERE id = ?', [$id]);
+    iz('message.delete', 'message', $id);
     yanit();
 }

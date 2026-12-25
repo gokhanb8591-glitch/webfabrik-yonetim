@@ -8,6 +8,7 @@ require __DIR__ . '/src/uclar.php';
 require __DIR__ . '/src/giris.php';
 require __DIR__ . '/src/btt.php';
 require __DIR__ . '/src/site.php';
+require __DIR__ . '/src/yonetim.php';
 
 Wf::$metin = require __DIR__ . '/src/metin.php';
 
@@ -164,6 +165,33 @@ $rotalar = [
     ['POST', '#^/v1/admin/members/(\d+)/trial$#', 'uc_y_deneme'],
     ['POST', '#^/v1/admin/members/(\d+)/block$#', 'uc_y_engel'],
     ['GET', '#^/v1/admin/events$#', 'uc_y_hareketler'],
+    // Panel: yetkiler, yöneticiler, istatistik, lisans takibi, tahsilat, kayıtlar, sistem (src/yonetim.php)
+    ['GET', '#^/v1/admin/me$#', 'uc_y_ben'],
+    ['PUT', '#^/v1/admin/me/password$#', 'uc_y_sifre'],
+    ['POST', '#^/v1/admin/me/sessions/close$#', 'uc_y_oturum_kapat'],
+    ['GET', '#^/v1/admin/stats$#', 'uc_y_istatistik'],
+    ['POST', '#^/v1/admin/members$#', 'uc_y_uye_ekle'],
+    ['PUT', '#^/v1/admin/members/(\d+)$#', 'uc_y_uye_guncelle'],
+    ['PUT', '#^/v1/admin/members/(\d+)/note$#', 'uc_y_uye_not'],
+    ['POST', '#^/v1/admin/members/(\d+)/sessions/close$#', 'uc_y_uye_oturum_kapat'],
+    ['POST', '#^/v1/admin/members/(\d+)/reset$#', 'uc_y_uye_sifre_kodu'],
+    ['POST', '#^/v1/admin/members/(\d+)/verify$#', 'uc_y_uye_dogrula'],
+    ['GET', '#^/v1/admin/export/members$#', 'uc_y_uye_disa'],
+    ['GET', '#^/v1/admin/licences$#', 'uc_y_lisanslar'],
+    ['GET', '#^/v1/admin/payments$#', 'uc_y_odemeler'],
+    ['POST', '#^/v1/admin/payments$#', 'uc_y_odeme_ekle'],
+    ['DELETE', '#^/v1/admin/payments/(\d+)$#', 'uc_y_odeme_sil'],
+    ['GET', '#^/v1/admin/log$#', 'uc_y_kayitlar'],
+    ['GET', '#^/v1/admin/admins$#', 'uc_y_yoneticiler'],
+    ['POST', '#^/v1/admin/admins$#', 'uc_y_yonetici_ekle'],
+    ['PUT', '#^/v1/admin/admins/(\d+)$#', 'uc_y_yonetici_guncelle'],
+    ['DELETE', '#^/v1/admin/admins/(\d+)$#', 'uc_y_yonetici_kaldir'],
+    ['GET', '#^/v1/admin/vault$#', 'uc_y_kasa'],
+    ['PUT', '#^/v1/admin/vault$#', 'uc_y_kasa_yaz'],
+    ['DELETE', '#^/v1/admin/vault$#', 'uc_y_kasa_sil'],
+    ['POST', '#^/v1/admin/vault/log$#', 'uc_y_kasa_iz'],
+    ['GET', '#^/v1/admin/system$#', 'uc_y_sistem'],
+    ['POST', '#^/v1/admin/system/mail$#', 'uc_y_sistem_posta'],
     // Web sitesi: içerik, görseller, mesajlar (src/site.php)
     ['POST', '#^/v1/site/message$#', 'uc_mesaj'],
     ['GET', '#^/v1/admin/site$#', 'uc_s_icerik'],

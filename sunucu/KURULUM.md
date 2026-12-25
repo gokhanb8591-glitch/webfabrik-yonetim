@@ -27,7 +27,7 @@ cPanel yedeğine yeni veritabanını da ekle.
 ## Web sitesi ve yönetim paneli
 
 1. `sunucu/paketle.sh` ile üretilen zip'i `public_html` içine yükle, **Extract / Çıkart** de, var olan dosyaların üzerine yazılmasını onayla. Pakette ayar dosyası yoktur; `webfabrik-ayar` klasörü ve veritabanı değişmez.
-2. `https://ALANADI/yonetim/` adresini aç, telefondaki uygulamanın e-posta ve şifresiyle gir. Site tabloları kendiliğinden kurulur; kurulumdan kalan geçici "Sitemiz hazırlanıyor" sayfası da bu açılışta kalkar.
+2. `https://ALANADI/yonetim/` adresini aç, telefondaki uygulamanın e-posta ve şifresiyle gir. Site ve panel tabloları kendiliğinden kurulur; kurulumdan kalan geçici "Sitemiz hazırlanıyor" sayfası da bu açılışta kalkar.
 
 Yüklenen görseller `public_html/medya/` klasöründe durur; dosya yedeğine ekle.
 
