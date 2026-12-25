@@ -24,6 +24,11 @@
     await queue; salt = crypto.getRandomValues(new Uint8Array(16)); key = await derive(pin, salt); await write(); localStorage.removeItem(OLD);
   }
   async function lock() { await queue; key = null; salt = null; db = blank(); }
+  /** Yedek: telefondaki şifreli kaydın aynısı. Açmak için yedeğin alındığı andaki PIN gerekir. */
+  async function exportBackup() { await queue; const s = stored(); if (!s) return null; localStorage.setItem('wf_son_yedek', String(Date.now())); return JSON.stringify({ app: 'webfabrik-yonetim', at: Date.now(), v: s.v, salt: s.salt, iv: s.iv, ct: s.ct }); }
+  /** Yedeği bu telefondaki kaydın yerine koyar ve kilitler; ardından yedeğin PIN'i ile açılır. */
+  async function importBackup(text) { let o; try { o = JSON.parse(text); } catch (_) { o = null; } if (!o || o.app !== 'webfabrik-yonetim' || !o.salt || !o.iv || !o.ct) throw new Error('bad'); await queue; localStorage.setItem(KEY, JSON.stringify({ v: o.v || 2, salt: o.salt, iv: o.iv, ct: o.ct })); localStorage.removeItem(OLD); key = null; salt = null; db = blank(); }
+  const lastBackup = () => +localStorage.getItem('wf_son_yedek') || 0;
   /** PIN unutulunca: her şey silinir. */
   function forget() { localStorage.removeItem(KEY); localStorage.removeItem(OLD); key = null; salt = null; db = blank(); }
   const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -85,5 +90,5 @@
   }
   function wipe() { db = blank(); save(); }
 
-  root.wfData = { PLANS, HOUR, DAY, db: () => db, save, app, saveApp, removeApp, member, saveMember, removeMember, block, access, status, startTrial, grant, revoke, counts, expiring, loadDemo, wipe, connected: () => false, hasPin, locked, unlock, setPin, lock, forget, flush: () => queue };
+  root.wfData = { PLANS, HOUR, DAY, db: () => db, save, app, saveApp, removeApp, member, saveMember, removeMember, block, access, status, startTrial, grant, revoke, counts, expiring, loadDemo, wipe, connected: () => false, hasPin, locked, unlock, setPin, lock, forget, exportBackup, importBackup, lastBackup, flush: () => queue };
 })(window);

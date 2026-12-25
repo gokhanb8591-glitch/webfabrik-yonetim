@@ -1,7 +1,7 @@
 /* WebFabrik Yönetim ekranları: özet, uygulamalar, üyeler, ayarlar. Veri işleri data.js içindedir. */
 (function () {
   'use strict';
-  const D = window.wfData, root = document.getElementById('app'), VERSION = '0.3.1';
+  const D = window.wfData, root = document.getElementById('app'), VERSION = '0.4.0';
   const $ = (q, el) => (el || document).querySelector(q), $$ = (q, el) => [...(el || document).querySelectorAll(q)];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const day = t => new Date(t).toLocaleDateString(WF_LOCALE, { day: 'numeric', month: 'long', year: 'numeric' }), stamp = t => new Date(t).toLocaleString(WF_LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -30,6 +30,24 @@
   const field = (label, key, val, attr) => `<label class="fd"><span>${label}</span><input data-k="${key}" value="${esc(val)}" ${attr || ''}></label>`;
   const read = s => { const o = {}; $$('[data-k]', s).forEach(i => { o[i.dataset.k] = i.value.trim(); }); return o; };
 
+  // ---------- Yedek ----------
+  const NATIVE = () => { const c = window.Capacitor; return c && c.isNativePlatform && c.isNativePlatform() && c.Plugins && c.Plugins.Filesystem && c.Plugins.Share ? c.Plugins : null; };
+  /** Şifreli yedek dosyası: telefonda paylaşma penceresi açılır (Drive, e-posta, WhatsApp…); tarayıcıda indirilir. */
+  async function backup() {
+    const text = await D.exportBackup(); if (!text) return toast(tr("yedeklenecek_kayit_yok")); const d = new Date(), name = `webfabrik-yonetim-yedek-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.wfyedek.json`, P = NATIVE();
+    try {
+      if (P) { const path = 'yedek/' + name; await P.Filesystem.writeFile({ path, data: text, directory: 'CACHE', encoding: 'utf8', recursive: true }); const { uri } = await P.Filesystem.getUri({ path, directory: 'CACHE' }); try { await P.Share.share({ title: name, files: [uri] }); } catch (e) { if (!/cancel/i.test(String(e && e.message))) throw e; } }
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+      toast(tr("yedek_hazir")); if (!D.locked()) render();
+    } catch (_) { toast(tr("yedek_alinamadi")); }
+  }
+  /** Yedek dosyası seçilir; kayıtların yerine geçer ve yedeğin PIN'i sorulur. */
+  function restore() {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/json,.json'; i.style.display = 'none'; document.body.append(i);
+    i.onchange = async () => { const f = i.files[0]; i.remove(); if (!f) return; try { await D.importBackup(await f.text()); localStorage.removeItem(LOCK_KEY); lockScreen(); $('[data-note]').textContent = tr("yedek_yuklendi_pin_gir"); } catch (_) { toast(tr("yedek_dosyasi_degil")); } };
+    i.click();
+  }
+
   // ---------- Kilit ----------
   const LOCK_KEY = 'wf_kilit_bekle';
   /** PIN tuş takımı. done(pin) çağrılır; yanlışsa pad.fail(mesaj). */
@@ -48,8 +66,8 @@
     pinPad(change ? tr("yeni_pin") : tr("pin_belirle"), tr("pin_belirle_notu"), first => pinPad(tr("pin_tekrar"), tr("pin_tekrar_notu"), (again, pad) => {
       if (again !== first) return pinSetup(after, change), $('[data-note]').classList.add('er'), $('[data-note]').textContent = tr("pinler_ayni_degil");
       pad.busy(true); D.setPin(first).then(() => { after(); toast(change ? tr("pin_degisti") : tr("pin_kaydedildi")); }, () => pad.fail(tr("pin_kaydedilemedi")));
-    }), change ? `<button type="button" class="lnk" data-cancel>${tr("vazgec")}</button>` : '');
-    const c = $('[data-cancel]'); if (c) c.onclick = after;
+    }), change ? `<button type="button" class="lnk" data-cancel>${tr("vazgec")}</button>` : `<button type="button" class="lnk" data-restore>${tr("yedekten_yukle")}</button>`);
+    const c = $('[data-cancel]'); if (c) c.onclick = after; const rs = $('[data-restore]'); if (rs) rs.onclick = restore;
   }
   function lockScreen() {
     const wait = () => Math.ceil(((+localStorage.getItem(LOCK_KEY) || 0) - Date.now()) / 1000); let fails = 0;
@@ -79,8 +97,9 @@
   function home(el) {
     const db = D.db(), c = D.counts(), soon = D.expiring(7);
     if (!db.apps.length && !db.members.length) { el.innerHTML = `${empty(tr("henuz_uygulama_ya_da_uye_yok"), tr("uygulama_ekle"), 'data-add')}<button type="button" class="btn g wide" data-demo>${tr("ornek_veri_yukle")}</button>`; $('[data-add]', el).onclick = () => appForm(); $('[data-demo]', el).onclick = () => { D.loadDemo(); render(); toast(tr("ornek_veri_yuklendi")); }; return; }
-    el.innerHTML = `<div class="kp"><div><b>${db.apps.length}</b><span>${tr("uygulama")}</span></div><div><b>${db.members.length}</b><span>${tr("uye")}</span></div><div class="ok"><b>${c.licensed}</b><span>${tr("lisansli")}</span></div><div class="try"><b>${c.trial}</b><span>${tr("denemede")}</span></div><div class="old"><b>${c.expired}</b><span>${tr("suresi_doldu")}</span></div><div class="bad"><b>${c.blocked}</b><span>${tr("engelli")}</span></div></div>\n<h3>${tr("7_gun_icinde_bitecek_lisanslar")}</h3>${soon.length ? soon.map(x => { const m = D.member(x.memberId); return `<button type="button" class="rw" data-m="${m.id}"><span><b>${esc(m.name)}</b><small>${esc(D.app(x.appId).name)} · ${day(x.licEnd)}</small></span><em>${left(x.licEnd)}</em></button>`; }).join('') : `<p class="nt">${tr("yakinda_biten_lisans_yok")}</p>`}\n<h3>${tr("son_hareketler")}</h3>${db.log.length ? db.log.slice(0, 12).map(l => { const m = D.member(l.memberId), a = l.appId && D.app(l.appId); return `<div class="lg"><b>${LOG[l.type] || esc(l.type)}${l.text ? ' · ' + esc(l.text) : ''}</b><small>${esc(m ? m.name : tr("silinmis_uye"))}${a ? ' · ' + esc(a.name) : ''} · ${stamp(l.at)}</small></div>`; }).join('') : `<p class="nt">${tr("henuz_hareket_yok")}</p>`}`;
-    $$('[data-m]', el).forEach(b => b.onclick = () => memberCard(b.dataset.m));
+    const stale = (db.apps.length || db.members.length) && Date.now() - D.lastBackup() > 7 * D.DAY;
+    el.innerHTML = `${stale ? `<button type="button" class="wn bkw" data-bak><b>${D.lastBackup() ? tr("yedek_eski") : tr("hic_yedek_alinmadi")}.</b> ${tr("yedek_hatirlatma")}</button>` : ''}<div class="kp"><div><b>${db.apps.length}</b><span>${tr("uygulama")}</span></div><div><b>${db.members.length}</b><span>${tr("uye")}</span></div><div class="ok"><b>${c.licensed}</b><span>${tr("lisansli")}</span></div><div class="try"><b>${c.trial}</b><span>${tr("denemede")}</span></div><div class="old"><b>${c.expired}</b><span>${tr("suresi_doldu")}</span></div><div class="bad"><b>${c.blocked}</b><span>${tr("engelli")}</span></div></div>\n<h3>${tr("7_gun_icinde_bitecek_lisanslar")}</h3>${soon.length ? soon.map(x => { const m = D.member(x.memberId); return `<button type="button" class="rw" data-m="${m.id}"><span><b>${esc(m.name)}</b><small>${esc(D.app(x.appId).name)} · ${day(x.licEnd)}</small></span><em>${left(x.licEnd)}</em></button>`; }).join('') : `<p class="nt">${tr("yakinda_biten_lisans_yok")}</p>`}\n<h3>${tr("son_hareketler")}</h3>${db.log.length ? db.log.slice(0, 12).map(l => { const m = D.member(l.memberId), a = l.appId && D.app(l.appId); return `<div class="lg"><b>${LOG[l.type] || esc(l.type)}${l.text ? ' · ' + esc(l.text) : ''}</b><small>${esc(m ? m.name : tr("silinmis_uye"))}${a ? ' · ' + esc(a.name) : ''} · ${stamp(l.at)}</small></div>`; }).join('') : `<p class="nt">${tr("henuz_hareket_yok")}</p>`}`;
+    $$('[data-m]', el).forEach(b => b.onclick = () => memberCard(b.dataset.m)); const bk = $('[data-bak]', el); if (bk) bk.onclick = backup;
   }
 
   // ---------- Uygulamalar ----------
@@ -157,9 +176,12 @@
   function settings(el) {
     const db = D.db(), P = [['signup', tr("yeni_uye_olup_denemeye_baslayinca")], ['purchase', tr("lisans_satin_alininca_ya_da_yenilenince")], ['cancel', tr("lisans_iptal_ya_da_iade_edilince")], ['expiring', tr("bir_lisansin_bitmesine_az_kalinca")]];
     el.innerHTML = `<h3>${tr("sunucu")}</h3><div class="ac"><div class="ach"><b>${tr("veritabani")}</b><span class="st old">${tr("bagli_degil")}</span></div><p>${tr("uygulama_yerel_modda_veritabani_baglaninca_u")}</p></div>\n<h3>${tr("bildirimler")}</h3><p class="nt">${tr("tercihlerin_kaydedilir_bildirimler_sunucu_ba")}</p>${P.map(p => `<label class="sw"><span>${p[1]}</span><input type="checkbox" data-pref="${p[0]}" ${db.prefs[p[0]] ? 'checked' : ''}></label>`).join('')}\n<h3>${tr("guvenlik")}</h3><p class="nt">${tr("guvenlik_notu")}</p><div class="cx"><button type="button" class="btn g" data-pin>${tr("pini_degistir")}</button><button type="button" class="btn g" data-lock>${tr("simdi_kilitle")}</button></div>
+<h3>${tr("yedek")}</h3><div class="ac"><div class="ach"><b>${tr("sifreli_yedek")}</b><span class="st ${D.lastBackup() ? 'ok' : 'try'}">${D.lastBackup() ? tr("son_yedek", day(D.lastBackup())) : tr("hic_yedek_alinmadi")}</span></div><p>${tr("yedek_notu")}</p><div class="cx"><button type="button" class="btn" data-bak>${tr("yedek_al")}</button><button type="button" class="btn g" data-res>${tr("yedekten_yukle")}</button></div></div>
 <h3>${tr("yerel_veri")}</h3><div class="cx"><button type="button" class="btn g" data-demo>${tr("ornek_veri_yukle")}</button><button type="button" class="btn d" data-wipe>${tr("butun_yerel_veriyi_sil")}</button></div>\n<h3>${tr("hakkinda")}</h3><div class="ab"><img src="img/wf-mark.png" alt="" width="96"><b>${tr("webfabrik_yonetim")}</b><small>${tr("surum", VERSION)}</small><p>${tr("webfabrik_uygulamalarinin_uyelik_ve_lisans_y")}</p></div>`;
     $$('[data-pref]', el).forEach(c => c.onchange = () => { db.prefs[c.dataset.pref] = c.checked; D.save(); });
     $('[data-pin]', el).onclick = () => pinSetup(render, true);
+    $('[data-bak]', el).onclick = backup;
+    $('[data-res]', el).onclick = () => confirmBox(tr("yedekten_yukle"), tr("yedekten_yukle_uyari"), tr("dosya_sec"), restore);
     $('[data-lock]', el).onclick = () => D.lock().then(lockScreen);
     $('[data-demo]', el).onclick = () => { D.loadDemo(); V.tab = 'home'; render(); toast(tr("ornek_veri_yuklendi")); };
     $('[data-wipe]', el).onclick = () => confirmBox(tr("butun_yerel_veriyi_sil"), tr("bu_telefondaki_uygulamalar_uyeler_lisans_kay"), tr("sil"), () => { D.wipe(); V.tab = 'home'; render(); toast(tr("yerel_veri_silindi")); });
