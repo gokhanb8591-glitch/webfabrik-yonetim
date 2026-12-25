@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/src/cekirdek.php';
 require __DIR__ . '/src/uclar.php';
+require __DIR__ . '/src/btt.php';
 
 Wf::$metin = require __DIR__ . '/src/metin.php';
 
@@ -36,7 +37,7 @@ function tani(): array
     $p = Wf::$ayar['posta'] ?? []; $g = Wf::$gunluk;
     $satirlar = $g && is_file($g) ? array_slice(file($g, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [], -15) : [];
     return ['php' => PHP_VERSION, 'mail' => function_exists('mail'), 'openssl' => extension_loaded('openssl'), 'gonderen' => $p['gonderen'] ?? '', 'yoneticiler' => Wf::$ayar['yoneticiler'] ?? [],
-        'smtp' => empty($p['smtp']['host']) ? null : ['host' => $p['smtp']['host'], 'port' => (int) ($p['smtp']['port'] ?? 465), 'user' => $p['smtp']['user'] ?? ''], 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'gunluk' => $satirlar];
+        'smtp' => empty($p['smtp']['host']) ? null : ['host' => $p['smtp']['host'], 'port' => (int) ($p['smtp']['port'] ?? 465), 'user' => $p['smtp']['user'] ?? ''], 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'btt' => Wf::$ayar['btt_db']['name'] ?? null, 'gunluk' => $satirlar];
 }
 /** E-posta ayarını yazar ve yöneticiye deneme e-postası gönderir. smtpHost boşsa PHP mail() kullanılır. Şifre boş bırakılırsa eskisi kalır. */
 function posta_ayarla(string $yol): never
@@ -119,6 +120,7 @@ if ($yontem === 'OPTIONS') { http_response_code(204); exit; }
 if ($yol === '/v1/durum' && $yontem === 'GET') yanit(['surum' => WF_SURUM, 'ayar' => true, 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'zaman' => time() * 1000]);
 if ($yol === '/v1/kurulum/tani' && $yontem === 'POST') { kurulum_sahibi(); yanit(['tani' => tani()]); }
 if ($yol === '/v1/kurulum/posta' && $yontem === 'POST') posta_ayarla($ayarYolu);
+if ($yol === '/v1/kurulum/btt' && $yontem === 'POST') btt_ayarla($ayarYolu);
 if ($yol === '/v1/kurulum' && $yontem === 'POST') {
     $a = (string) (Wf::$ayar['kurulum_anahtari'] ?? '');
     if (strlen($a) < 16 || str_starts_with($a, 'BURAYA') || !hash_equals($a, (string) (govde()['anahtar'] ?? ''))) throw new Hata('hata.kurulum_anahtari', 403);
@@ -153,6 +155,12 @@ $rotalar = [
     ['POST', '#^/v1/admin/members/(\d+)/trial$#', 'uc_y_deneme'],
     ['POST', '#^/v1/admin/members/(\d+)/block$#', 'uc_y_engel'],
     ['GET', '#^/v1/admin/events$#', 'uc_y_hareketler'],
+    // Bulut Taktik Tahtam: hesaba yedekleme (src/btt.php)
+    ['GET', '#^/btt/v1/backup$#', 'uc_btt_durum'],
+    ['POST', '#^/btt/v1/backup$#', 'uc_btt_ac'],
+    ['DELETE', '#^/btt/v1/backup$#', 'uc_btt_kapat'],
+    ['GET', '#^/btt/v1/records$#', 'uc_btt_cek'],
+    ['POST', '#^/btt/v1/records$#', 'uc_btt_yaz'],
 ];
 $yolVar = false;
 foreach ($rotalar as [$y, $desen, $islev]) {

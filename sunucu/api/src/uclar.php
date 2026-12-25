@@ -143,6 +143,8 @@ function uc_ben_sil(): never
 }
 function uye_sil(int $id): void
 {
+    // Önce uygulama verisi: silinemezse hata döner ve hesap kalır; böylece "silindi" denip sunucuda veri bırakılmaz.
+    if (Btt::var()) btt_sil($id);
     foreach (['sessions', 'codes', 'access'] as $t) Wf::q("DELETE FROM $t WHERE user_id = ?", [$id]);
     Wf::q('UPDATE events SET user_id = NULL WHERE user_id = ?', [$id]);
     Wf::q('DELETE FROM users WHERE id = ?', [$id]);
