@@ -2,7 +2,7 @@
 
 WebFabrik uygulamalarının üyelik ve lisans yönetimi. Yalnız yöneticinin telefonunda çalışır; mağazalarda yayınlanmaz.
 
-## Durum: yerel mod (0.3.0)
+## Durum: yerel mod (0.3.1)
 
 Veritabanı henüz bağlı değil. Uygulamalar, üyeler, deneme ve lisans kayıtları yalnız bu telefonda (tarayıcı deposunda) durur. Ekranlar ve işlemler gerçek sistemde olacağı gibidir; veritabanı bağlanınca `www/js/data.js` içindeki işlevler sunucuya bağlanacak, ekran kodu aynı kalacak.
 

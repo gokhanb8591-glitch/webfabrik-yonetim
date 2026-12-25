@@ -4,6 +4,13 @@
   code: "tr",
   locale: "tr-TR",
   text: {
+    "altyapi_bilgileri": "Altyapı bilgileri",
+    "duzenle": "Düzenle",
+    "altyapi_kayit_sayisi": "Altyapı: {0} bilgi kayıtlı",
+    "altyapi_girilmemis": "Altyapı bilgisi girilmemiş",
+    "altyapi_baslik": "{0} · Altyapı",
+    "altyapi_sonra_notu": "Kaydettikten sonra hosting, alan adı ve veritabanı bilgilerini gireceğin Altyapı sayfası açılır.",
+    "altyapi_kaydedildi": "Altyapı bilgileri kaydedildi.",
     "tamam": "Tamam",
     "pin_hane_sayisi": "{0} hane girildi",
     "pin_en_az_4": "PIN en az 4 haneli olmalı.",
