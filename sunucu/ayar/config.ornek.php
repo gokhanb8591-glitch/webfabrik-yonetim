@@ -10,6 +10,8 @@ return [
         'user' => 'KULLANICI_wfapi',
         'pass' => 'VERITABANI_SIFRESI',
     ],
+    // Bulut Taktik Tahtam yedekleri: merkezden AYRI veritabanı. Elle yazmak yerine kurulum sayfasındaki formu kullan (tabloları da o kurar).
+    // 'btt_db' => ['host' => 'localhost', 'name' => 'KULLANICI_btt', 'user' => 'KULLANICI_bttapi', 'pass' => 'VERITABANI_SIFRESI'],
     // En az 48 karakterlik rastgele bir metin. Bir kez yaz, sonra değiştirme (değişirse gönderilmiş kodlar geçersiz olur).
     'gizli_anahtar' => 'BURAYA_UZUN_RASTGELE_BIR_METIN',
     // Kurulum ve güncelleme (tabloları oluşturma) için tek kullanımlık anahtar. Kurulumdan sonra boş bırakabilirsin.
