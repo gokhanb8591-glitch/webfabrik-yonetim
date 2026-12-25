@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- app_name, title_activity_main, package_name ve custom_url_scheme derleme sırasında app.config.json dosyasından üretilir (app/build.gradle). -->
+<resources>
+</resources>

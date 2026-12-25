@@ -1,0 +1,114 @@
+/* WebFabrik Yönetim ekranları: özet, uygulamalar, üyeler, ayarlar. Veri işleri data.js içindedir. */
+(function () {
+  'use strict';
+  const D = window.wfData, root = document.getElementById('app'), VERSION = '0.1.0';
+  const $ = (q, el) => (el || document).querySelector(q), $$ = (q, el) => [...(el || document).querySelectorAll(q)];
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const day = t => new Date(t).toLocaleDateString(WF_LOCALE, { day: 'numeric', month: 'long', year: 'numeric' }), stamp = t => new Date(t).toLocaleString(WF_LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const left = t => { const ms = t - Date.now(), d = Math.floor(ms / D.DAY), h = Math.ceil(ms / D.HOUR); return d >= 2 ? tr("gun_kaldi", d) : tr("saat_kaldi", h); };
+  const ICONS = {
+    home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>', apps: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2.2.7 3.5 2.6 3.5 5.5"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.500v2.5M3 12h2.5M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', back: '<path d="M14 6l-6 6 6 6"/>', next: '<path d="M10 6l6 6-6 6"/>'
+  };
+  const ic = n => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
+  const STATUS = { licensed: [tr("lisansli"), 'ok'], trial: [tr("denemede"), 'try'], expired: [tr("suresi_doldu"), 'old'], blocked: [tr("engelli"), 'bad'], none: [tr("kayitli"), 'no'] };
+  const chip = s => `<span class="st ${STATUS[s][1]}">${STATUS[s][0]}</span>`;
+  const LOG = { trial: tr("deneme_basladi"), grant: tr("lisans_acildi"), extend: tr("lisans_uzatildi"), revoke: tr("lisans_iptal_edildi"), block: tr("uye_engellendi"), unblock: tr("engel_kaldirildi") };
+  const V = { tab: 'home', q: '', flt: 'all', app: '' };
+
+  // ---------- Ortak ----------
+  let toastT;
+  function toast(m) { let t = $('.ts'); if (!t) { t = document.createElement('div'); t.className = 'ts'; t.setAttribute('role', 'status'); document.body.append(t); } t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+  function closeSheet() { const b = $('.bk'); if (b) b.remove(); }
+  function sheet(title, html, footer) {
+    closeSheet(); const b = document.createElement('div'); b.className = 'bk';
+    b.innerHTML = `<div class="sh" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="shh"><h2>${esc(title)}</h2><button type="button" class="ib" data-x aria-label="${tr("kapat")}">${ic('x')}</button></div><div class="shb">${html}</div>${footer ? `<div class="shf">${footer}</div>` : ''}</div>`;
+    b.addEventListener('click', e => { if (e.target === b) closeSheet(); }); $('[data-x]', b).onclick = closeSheet; document.body.append(b); return $('.sh', b);
+  }
+  function confirmBox(title, text, yes, ok) { const s = sheet(title, `<p class="tx">${esc(text)}</p>`, `<button type="button" class="btn g" data-no>${tr("vazgec")}</button><button type="button" class="btn d" data-yes>${esc(yes)}</button>`); $('[data-no]', s).onclick = closeSheet; $('[data-yes]', s).onclick = () => { closeSheet(); ok(); }; }
+  const field = (label, key, val, attr) => `<label class="fd"><span>${label}</span><input data-k="${key}" value="${esc(val)}" ${attr || ''}></label>`;
+  const read = s => { const o = {}; $$('[data-k]', s).forEach(i => { o[i.dataset.k] = i.value.trim(); }); return o; };
+
+  // ---------- Çatı ----------
+  function render() {
+    const tabs = [['home', tr("ozet"), 'home'], ['apps', tr("uygulamalar"), 'apps'], ['members', tr("uyeler"), 'people'], ['settings', tr("ayarlar"), 'gear']];
+    root.innerHTML = `<header class="hd"><img src="img/wf-wordmark.png" alt="${tr("webfabrik")}"><span>${tr("yonetim")}</span></header>\n${D.connected() ? '' : `<div class="wn" role="note"><b>${tr("sunucu_bagli_degil")}</b> ${tr("buradaki_kayitlar_yalniz_bu_telefonda_durur")}</div>`}\n<main class="mn" data-main></main>\n<nav class="tb" aria-label="${tr("bolumler")}">${tabs.map(t => `<button type="button" data-tab="${t[0]}" class="${V.tab === t[0] ? 'on' : ''}" aria-current="${V.tab === t[0] ? 'page' : 'false'}">${ic(t[2])}<span>${t[1]}</span></button>`).join('')}</nav>`;
+    $$('[data-tab]').forEach(b => b.onclick = () => { V.tab = b.dataset.tab; render(); });
+    ({ home, apps, members, settings }[V.tab])($('[data-main]'));
+  }
+  const empty = (text, btn, key) => `<div class="em"><p>${text}</p>${btn ? `<button type="button" class="btn" ${key}>${ic('plus')} ${btn}</button>` : ''}</div>`;
+
+  // ---------- Özet ----------
+  function home(el) {
+    const db = D.db(), c = D.counts(), soon = D.expiring(7);
+    if (!db.apps.length && !db.members.length) { el.innerHTML = `${empty(tr("henuz_uygulama_ya_da_uye_yok"), tr("uygulama_ekle"), 'data-add')}<button type="button" class="btn g wide" data-demo>${tr("ornek_veri_yukle")}</button>`; $('[data-add]', el).onclick = () => appForm(); $('[data-demo]', el).onclick = () => { D.loadDemo(); render(); toast(tr("ornek_veri_yuklendi")); }; return; }
+    el.innerHTML = `<div class="kp"><div><b>${db.apps.length}</b><span>${tr("uygulama")}</span></div><div><b>${db.members.length}</b><span>${tr("uye")}</span></div><div class="ok"><b>${c.licensed}</b><span>${tr("lisansli")}</span></div><div class="try"><b>${c.trial}</b><span>${tr("denemede")}</span></div><div class="old"><b>${c.expired}</b><span>${tr("suresi_doldu")}</span></div><div class="bad"><b>${c.blocked}</b><span>${tr("engelli")}</span></div></div>\n<h3>${tr("7_gun_icinde_bitecek_lisanslar")}</h3>${soon.length ? soon.map(x => { const m = D.member(x.memberId); return `<button type="button" class="rw" data-m="${m.id}"><span><b>${esc(m.name)}</b><small>${esc(D.app(x.appId).name)} · ${day(x.licEnd)}</small></span><em>${left(x.licEnd)}</em></button>`; }).join('') : `<p class="nt">${tr("yakinda_biten_lisans_yok")}</p>`}\n<h3>${tr("son_hareketler")}</h3>${db.log.length ? db.log.slice(0, 12).map(l => { const m = D.member(l.memberId), a = l.appId && D.app(l.appId); return `<div class="lg"><b>${LOG[l.type] || esc(l.type)}${l.text ? ' · ' + esc(l.text) : ''}</b><small>${esc(m ? m.name : tr("silinmis_uye"))}${a ? ' · ' + esc(a.name) : ''} · ${stamp(l.at)}</small></div>`; }).join('') : `<p class="nt">${tr("henuz_hareket_yok")}</p>`}`;
+    $$('[data-m]', el).forEach(b => b.onclick = () => memberCard(b.dataset.m));
+  }
+
+  // ---------- Uygulamalar ----------
+  function apps(el) {
+    const db = D.db();
+    el.innerHTML = `<div class="tl"><h3>${tr("uygulamalar")}</h3><button type="button" class="btn" data-add>${ic('plus')} ${tr("ekle")}</button></div>${db.apps.length ? db.apps.map(a => { const c = D.counts(a.id); return `<button type="button" class="rw" data-a="${a.id}"><span><b>${esc(a.name)}</b><small>${esc(a.pkg || tr("paket_adi_girilmemis"))}</small><small>${tr("lisansli_denemede_suresi_dolmus", c.licensed, c.trial, c.expired)}</small></span>${ic('next')}</button>`; }).join('') : empty(tr("lisansini_buradan_yonetecegin_uygulamalari_e"))}`;
+    $('[data-add]', el).onclick = () => appForm(); $$('[data-a]', el).forEach(b => b.onclick = () => appForm(b.dataset.a));
+  }
+  function appForm(id) {
+    const a = id ? D.app(id) : { name: '', pkg: '', playUrl: '', iosUrl: '', trialHours: 24, prices: {} }, p = a.prices || {};
+    const s = sheet(id ? tr("uygulamayi_duzenle") : tr("uygulama_ekle"), `${field(tr("uygulama_adi"), 'name', a.name, 'maxlength="60"')}${field(tr("paket_adi"), 'pkg', a.pkg, `maxlength="120" placeholder="${tr("com_ornek_uygulama")}" autocapitalize="none"`)}${field(tr("play_store_baglantisi"), 'playUrl', a.playUrl, `maxlength="300" inputmode="url" placeholder="${tr("https_play_google_com_store_apps")}" autocapitalize="none"`)}${field(tr("app_store_baglantisi"), 'iosUrl', a.iosUrl, `maxlength="300" inputmode="url" placeholder="${tr("https_apps_apple_com_app")}" autocapitalize="none"`)}${field(tr("ucretsiz_deneme_suresi_saat"), 'trialHours', a.trialHours, 'inputmode="numeric" maxlength="4"')}\n<h3>${tr("lisans_fiyatlari_tl")}</h3><p class="nt">${tr("yalniz_kayit_icindir_magazada_gecerli_fiyati")}</p><div class="pr">${D.PLANS.map(q => `<label class="fd"><span>${q[1]}</span><input data-p="${q[0]}" inputmode="numeric" maxlength="7" value="${esc(p[q[0]] ?? '')}"></label>`).join('')}</div>${id ? `<button type="button" class="btn d wide" data-del>${tr("uygulamayi_sil")}</button>` : ''}`, `<button type="button" class="btn g" data-no>${tr("vazgec")}</button><button type="button" class="btn" data-ok>${tr("kaydet")}</button>`);
+    $('[data-no]', s).onclick = closeSheet;
+    $('[data-ok]', s).onclick = () => { const o = read(s); if (o.name.length < 2) return toast(tr("uygulamanin_adini_yaz")); const h = parseInt(o.trialHours, 10); o.trialHours = h > 0 && h <= 8760 ? h : 24; o.prices = {}; $$('[data-p]', s).forEach(i => { const n = parseInt(i.value, 10); if (n > 0) o.prices[i.dataset.p] = n; }); if (id) o.id = id; D.saveApp(o); closeSheet(); render(); toast(tr("uygulama_kaydedildi")); };
+    const del = $('[data-del]', s); if (del) del.onclick = () => confirmBox(tr("uygulamayi_sil"), tr("ve_bu_uygulamaya_ait_deneme_ile", a.name), tr("sil"), () => { D.removeApp(id); render(); toast(tr("uygulama_silindi")); });
+  }
+
+  // ---------- Üyeler ----------
+  function best(m) { const rank = { blocked: 5, licensed: 4, trial: 3, expired: 2, none: 1 }, ids = V.app ? [V.app] : D.db().apps.map(a => a.id); let b = m.blocked ? 'blocked' : 'none'; for (const a of ids) { const s = D.status(m.id, a); if (rank[s] > rank[b]) b = s; } return b; }
+  function members(el) {
+    const db = D.db(), flt = [['all', tr("hepsi")], ['trial', tr("denemede")], ['licensed', tr("lisansli")], ['expired', tr("suresi_doldu")], ['blocked', tr("engelli")]];
+    el.innerHTML = `<div class="tl"><h3>${tr("uyeler")}</h3><button type="button" class="btn" data-add>${ic('plus')} ${tr("ekle")}</button></div><input class="sr" type="search" placeholder="${tr("ad_kulup_sehir_ya_da_e")}" aria-label="${tr("uye_ara")}" value="${esc(V.q)}">\n<div class="cx">${flt.map(f => `<button type="button" class="ch ${V.flt === f[0] ? 'on' : ''}" data-f="${f[0]}" aria-pressed="${V.flt === f[0]}">${f[1]}</button>`).join('')}</div>${db.apps.length > 1 ? `<label class="fd"><span>${tr("uygulama")}</span><select data-app><option value="">${tr("butun_uygulamalar")}</option>${db.apps.map(a => `<option value="${a.id}" ${V.app === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>` : ''}<div data-list></div>`;
+    const list = () => { const q = V.q.toLocaleLowerCase(WF_LC), rows = db.members.filter(m => (!q || [m.name, m.club, m.city, m.email].join(' ').toLocaleLowerCase(WF_LC).includes(q)) && (V.flt === 'all' || best(m) === V.flt)).sort((a, b) => b.createdAt - a.createdAt); $('[data-list]', el).innerHTML = rows.length ? rows.map(m => `<button type="button" class="rw" data-m="${m.id}"><span><b>${esc(m.name)}</b><small>${esc([m.club, m.city].filter(Boolean).join(' · ') || tr("kulup_girilmemis"))}</small></span>${chip(best(m))}</button>`).join('') : `<p class="nt">${db.members.length ? tr("bu_suzgece_uyan_uye_yok") : tr("henuz_uye_yok_veritabani_baglaninca_uye")}</p>`; $$('[data-m]', el).forEach(b => b.onclick = () => memberCard(b.dataset.m)); };
+    $('.sr', el).oninput = e => { V.q = e.target.value; list(); }; $$('[data-f]', el).forEach(b => b.onclick = () => { V.flt = b.dataset.f; render(); }); const sel = $('[data-app]', el); if (sel) sel.onchange = () => { V.app = sel.value; list(); };
+    $('[data-add]', el).onclick = () => memberForm(); list();
+  }
+  function memberForm(id) {
+    const m = id ? D.member(id) : { name: '', email: '', phone: '', club: '', city: '', role: '' };
+    const s = sheet(id ? tr("uyeyi_duzenle") : tr("uye_ekle"), `${field(tr("ad_soyad"), 'name', m.name, 'maxlength="60"')}${field('E-posta', 'email', m.email, 'maxlength="120" inputmode="email" autocapitalize="none"')}${field(tr("telefon_istege_bagli"), 'phone', m.phone, 'maxlength="20" inputmode="tel"')}${field(tr("kulup"), 'club', m.club, 'maxlength="60"')}${field(tr("sehir"), 'city', m.city, 'maxlength="40"')}${field(tr("gorevi"), 'role', m.role, `maxlength="40" placeholder="${tr("antrenor")}"`)}`, `<button type="button" class="btn g" data-no>${tr("vazgec")}</button><button type="button" class="btn" data-ok>${tr("kaydet")}</button>`);
+    $('[data-no]', s).onclick = () => id ? memberCard(id) : closeSheet();
+    $('[data-ok]', s).onclick = () => { const o = read(s); if (o.name.length < 2) return toast(tr("uyenin_adini_yaz")); if (o.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email)) return toast(tr("e_posta_adresi_gecerli_gorunmuyor")); if (id) o.id = id; const r = D.saveMember(o); render(); memberCard(r.id); toast(tr("uye_kaydedildi")); };
+  }
+  function memberCard(id) {
+    const m = D.member(id), db = D.db(); if (!m) return closeSheet();
+    const rows = db.apps.map(a => { const st = D.status(id, a.id), x = D.access(id, a.id), plan = x && x.plan && (D.PLANS.find(q => q[0] === x.plan) || [0, tr("ozel_sure")])[1], src = x && { play: tr("google_play"), appstore: tr("app_store"), manual: tr("elle_acildi") }[x.source];
+      const line = st === 'licensed' ? `${[plan, src].filter(Boolean).join(' · ')}<br>${tr("bitis", day(x.licEnd), left(x.licEnd))}` : st === 'trial' ? tr("deneme_bitisi", stamp(x.trialEnd), left(x.trialEnd)) : st === 'expired' ? tr("bitti", day(Math.max(x.licEnd || 0, x.trialEnd || 0))) : st === 'blocked' ? tr("uye_engelli_oldugu_icin_kullanamaz") : tr("bu_uygulamada_deneme_ya_da_lisans");
+      return `<div class="ac"><div class="ach"><b>${esc(a.name)}</b>${chip(st)}</div><p>${line}</p><div class="cx"><button type="button" class="btn" data-grant="${a.id}">${st === 'licensed' ? tr("lisansi_uzat") : tr("lisans_ac")}</button>${st === 'licensed' ? `<button type="button" class="btn d" data-revoke="${a.id}">${tr("iptal_et")}</button>` : ''}${st === 'none' || st === 'expired' ? `<button type="button" class="btn g" data-trial="${a.id}">${tr("deneme_baslat")}</button>` : ''}</div></div>`; }).join('');
+    const s = sheet(m.name, `<dl class="inf"><dt>${tr("kulup")}</dt><dd>${esc(m.club || tr("girilmemis"))}</dd><dt>${tr("sehir")}</dt><dd>${esc(m.city || tr("girilmemis"))}</dd><dt>${tr("gorevi")}</dt><dd>${esc(m.role || tr("girilmemis"))}</dd><dt>${tr("e_posta")}</dt><dd>${esc(m.email || tr("girilmemis"))}</dd><dt>${tr("telefon")}</dt><dd>${esc(m.phone || tr("girilmemis"))}</dd><dt>${tr("uyelik")}</dt><dd>${day(m.createdAt)}</dd></dl>\n<h3>${tr("uygulamalar")}</h3>${rows || `<p class="nt">${tr("once_bir_uygulama_ekle_lisans_uygulamaya")}</p>`}\n<div class="cx end"><button type="button" class="btn g" data-edit>${tr("bilgileri_duzenle")}</button><button type="button" class="btn g" data-block>${m.blocked ? tr("engeli_kaldir") : tr("engelle")}</button><button type="button" class="btn d" data-del>${tr("uyeyi_sil")}</button></div>`);
+    $$('[data-grant]', s).forEach(b => b.onclick = () => grantForm(id, b.dataset.grant));
+    $$('[data-revoke]', s).forEach(b => b.onclick = () => confirmBox(tr("lisansi_iptal_et"), tr("icin_lisansi_hemen_kapanir_suren_ucretsiz", m.name, D.app(b.dataset.revoke).name), tr("iptal_et"), () => { D.revoke(id, b.dataset.revoke); render(); memberCard(id); toast(tr("lisans_iptal_edildi_2")); }));
+    $$('[data-trial]', s).forEach(b => b.onclick = () => { D.startTrial(id, b.dataset.trial); render(); memberCard(id); toast(tr("deneme_baslatildi")); });
+    $('[data-edit]', s).onclick = () => memberForm(id);
+    $('[data-block]', s).onclick = () => { D.block(id, !m.blocked); render(); memberCard(id); toast(m.blocked ? tr("uye_engellendi_2") : tr("engel_kaldirildi_2")); };
+    $('[data-del]', s).onclick = () => confirmBox(tr("uyeyi_sil"), tr("ve_butun_deneme_ile_lisans_kayitlari", m.name), tr("sil"), () => { D.removeMember(id); render(); toast(tr("uye_silindi")); });
+  }
+  function grantForm(memberId, appId) {
+    const m = D.member(memberId), a = D.app(appId), x = D.access(memberId, appId), active = x && x.licEnd > Date.now(); let plan = 'y';
+    const s = sheet(active ? tr("lisansi_uzat") : tr("lisans_ac"), `<p class="tx"><b>${esc(m.name)}</b> · ${esc(a.name)}</p>${active ? `<p class="nt">${tr("suren_lisans_tarihinde_bitiyor_sectigin_sure", day(x.licEnd))}</p>` : ''}<h3>${tr("sure")}</h3><div class="cx">${D.PLANS.map(q => `<button type="button" class="ch ${q[0] === plan ? 'on' : ''}" data-pl="${q[0]}" aria-pressed="${q[0] === plan}">${q[1]}</button>`).join('')}<button type="button" class="ch" data-pl="custom" aria-pressed="false">${tr("ozel_tarih")}</button></div><label class="fd" data-cw hidden><span>${tr("bitis_tarihi")}</span><input type="date" data-until min="${new Date(Date.now() + D.DAY).toISOString().slice(0, 10)}"></label>`, `<button type="button" class="btn g" data-no>${tr("vazgec")}</button><button type="button" class="btn" data-ok>${active ? tr("uzat") : tr("lisansi_ac")}</button>`);
+    $$('[data-pl]', s).forEach(b => b.onclick = () => { plan = b.dataset.pl; $$('[data-pl]', s).forEach(c => { c.classList.toggle('on', c === b); c.setAttribute('aria-pressed', c === b); }); $('[data-cw]', s).hidden = plan !== 'custom'; });
+    $('[data-no]', s).onclick = () => memberCard(memberId);
+    $('[data-ok]', s).onclick = () => { let until = null; if (plan === 'custom') { const v = $('[data-until]', s).value; until = v ? new Date(v + 'T23:59:59').getTime() : 0; if (!(until > Date.now())) return toast(tr("ileri_bir_bitis_tarihi_sec")); } const r = D.grant(memberId, appId, plan, until); render(); memberCard(memberId); toast(tr("lisans_tarihine_kadar_acik", day(r.licEnd))); };
+  }
+
+  // ---------- Ayarlar ----------
+  function settings(el) {
+    const db = D.db(), P = [['signup', tr("yeni_uye_olup_denemeye_baslayinca")], ['purchase', tr("lisans_satin_alininca_ya_da_yenilenince")], ['cancel', tr("lisans_iptal_ya_da_iade_edilince")], ['expiring', tr("bir_lisansin_bitmesine_az_kalinca")]];
+    el.innerHTML = `<h3>${tr("sunucu")}</h3><div class="ac"><div class="ach"><b>${tr("veritabani")}</b><span class="st old">${tr("bagli_degil")}</span></div><p>${tr("uygulama_yerel_modda_veritabani_baglaninca_u")}</p></div>\n<h3>${tr("bildirimler")}</h3><p class="nt">${tr("tercihlerin_kaydedilir_bildirimler_sunucu_ba")}</p>${P.map(p => `<label class="sw"><span>${p[1]}</span><input type="checkbox" data-pref="${p[0]}" ${db.prefs[p[0]] ? 'checked' : ''}></label>`).join('')}\n<h3>${tr("yerel_veri")}</h3><div class="cx"><button type="button" class="btn g" data-demo>${tr("ornek_veri_yukle")}</button><button type="button" class="btn d" data-wipe>${tr("butun_yerel_veriyi_sil")}</button></div>\n<h3>${tr("hakkinda")}</h3><div class="ab"><img src="img/wf-mark.png" alt="" width="96"><b>${tr("webfabrik_yonetim")}</b><small>${tr("surum", VERSION)}</small><p>${tr("webfabrik_uygulamalarinin_uyelik_ve_lisans_y")}</p></div>`;
+    $$('[data-pref]', el).forEach(c => c.onchange = () => { db.prefs[c.dataset.pref] = c.checked; D.save(); });
+    $('[data-demo]', el).onclick = () => { D.loadDemo(); V.tab = 'home'; render(); toast(tr("ornek_veri_yuklendi")); };
+    $('[data-wipe]', el).onclick = () => confirmBox(tr("butun_yerel_veriyi_sil"), tr("bu_telefondaki_uygulamalar_uyeler_lisans_kay"), tr("sil"), () => { D.wipe(); V.tab = 'home'; render(); toast(tr("yerel_veri_silindi")); });
+  }
+
+  // Telefonun geri tuşu: açık pencereyi kapatır, yoksa özete döner, özetteyse uygulamadan çıkar.
+  window.wfBack = () => { if ($('.bk')) { closeSheet(); return true; } if (V.tab !== 'home') { V.tab = 'home'; render(); return true; } return false; };
+  const cap = window.Capacitor, capApp = cap && cap.Plugins && cap.Plugins.App;
+  if (capApp && cap.isNativePlatform && cap.isNativePlatform()) capApp.addListener('backButton', () => { if (!window.wfBack()) capApp.exitApp(); });
+  render();
+})();

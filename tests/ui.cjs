@@ -1,0 +1,49 @@
+/* WebFabrik Yönetim tarayıcı testi (telefon boyutu, dokunmatik).
+ * www klasörünü yerel sunucuyla aç, sonra: WF_BASE=http://127.0.0.1:PORT node tests/ui.cjs */
+const { chromium } = require('playwright'), assert = require('assert'), B = process.env.WF_BASE, SHOT = process.env.WF_SHOTS;
+(async () => {
+  const br = await chromium.launch(), cx = await br.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }), p = await cx.newPage(), errs = [];
+  p.setDefaultTimeout(8000); p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  const W = ms => p.waitForTimeout(ms), go = async q => { const l = p.locator(q).first(); await l.scrollIntoViewIfNeeded(); await l.tap(); await W(120); }, txt = q => p.locator(q).first().innerText(), shot = async n => { if (SHOT) await p.screenshot({ path: `${SHOT}/${n}.png` }); };
+  const db = () => p.evaluate(() => JSON.parse(JSON.stringify(wfData.db()))), step = async (n, f) => { await f(); console.log('PASS ', n); };
+  await p.goto(B + '/index.html'); await p.waitForSelector('.tb');
+  await step('boş açılış: sunucu uyarısı ve örnek veri önerisi', async () => { assert((await txt('.wn')).includes('Sunucu bağlı değil')); assert(await p.$('[data-demo]')); assert.equal((await db()).apps.length, 0); await shot('1-bos'); });
+  await step('uygulama eklenir: ad zorunlu, deneme süresi ve fiyatlar kaydedilir', async () => {
+    await go('[data-tab=apps]'); await go('[data-add]'); await go('.sh [data-ok]'); assert(await p.$('.sh'), 'adsız kaydedilmez');
+    await p.fill('.sh [data-k=name]', 'Bulut Taktik Tahtam'); await p.fill('.sh [data-k=pkg]', 'com.buluttaktik.tahtam'); await p.fill('.sh [data-k=trialHours]', '24'); await p.fill('.sh [data-p=y]', '2249'); await p.fill('.sh [data-p=m]', '299'); await shot('2-uygulama-formu'); await go('.sh [data-ok]');
+    const a = (await db()).apps; assert.equal(a.length, 1); assert.equal(a[0].name, 'Bulut Taktik Tahtam'); assert.equal(a[0].trialHours, 24); assert.deepEqual(a[0].prices, { m: 299, y: 2249 });
+  });
+  let mid, aid;
+  await step('üye elle eklenir: ad zorunlu, e-posta denetlenir', async () => {
+    await go('[data-tab=members]'); await go('[data-add]'); await p.fill('.sh [data-k=name]', 'Deneme Hoca'); await p.fill('.sh [data-k=email]', 'yanlis'); await go('.sh [data-ok]'); assert.equal((await db()).members.length, 0, 'yanlış e-posta kabul edilmez');
+    await p.fill('.sh [data-k=email]', 'hoca@example.com'); await p.fill('.sh [data-k=club]', 'Örnek Spor'); await p.fill('.sh [data-k=city]', 'İzmir'); await p.fill('.sh [data-k=role]', 'Antrenör'); await go('.sh [data-ok]');
+    const d = await db(); assert.equal(d.members.length, 1); mid = d.members[0].id; aid = d.apps[0].id; assert((await txt('.sh')).includes('Örnek Spor')); assert((await txt('.sh .ac')).includes('deneme ya da lisans yok'));
+  });
+  await step('deneme başlar: 24 saat sonra biter, üye "Denemede" görünür', async () => {
+    const t0 = Date.now(); await go('.sh [data-trial]'); const x = (await db()).access[0]; assert(Math.abs(x.trialEnd - t0 - 24 * 36e5) < 60000, 'deneme 24 saat'); assert((await txt('.sh .st')).includes('Denemede')); await shot('3-uye-denemede');
+    assert.equal(await p.evaluate(([m, a, t]) => wfData.status(m, a, t), [mid, aid, t0 + 25 * 36e5]), 'expired', '25 saat sonra süresi dolmuş sayılır');
+  });
+  await step('lisans açılır: yıllık 365 gün; uzatınca süre bitişe eklenir; özel tarih seçilir', async () => {
+    const t0 = Date.now(); await go('.sh [data-grant]'); await go('.sh [data-ok]'); let x = (await db()).access[0]; assert(Math.abs(x.licEnd - t0 - 365 * 864e5) < 60000); assert.equal(x.plan, 'y'); assert.equal(x.source, 'manual'); assert((await txt('.sh .st')).includes('Lisanslı'));
+    const end = x.licEnd; await go('.sh [data-grant]'); await go('.sh [data-pl=m]'); await go('.sh [data-ok]'); x = (await db()).access[0]; assert.equal(x.licEnd, end + 30 * 864e5, 'aylık uzatma bitişe eklenir'); await shot('4-uye-lisansli');
+    await go('.sh [data-grant]'); await go('.sh [data-pl=custom]'); await go('.sh [data-ok]'); assert.equal((await db()).access[0].licEnd, x.licEnd, 'tarihsiz özel süre kabul edilmez'); await p.fill('.sh [data-until]', '2031-06-30'); await go('.sh [data-ok]'); x = (await db()).access[0]; assert.equal(new Date(x.licEnd).getFullYear(), 2031); assert.equal(x.plan, 'custom');
+  });
+  await step('iptal ve engel: lisans kapanır, süren deneme varsa o kalır; engelli üye lisanslı olsa da kullanamaz', async () => {
+    await go('.sh [data-revoke]'); await go('.sh [data-yes]'); assert.equal(await p.evaluate(([m, a]) => wfData.status(m, a), [mid, aid]), 'trial', 'süren deneme varsa üye denemeye döner'); assert.equal(await p.evaluate(([m, a, t]) => wfData.status(m, a, t), [mid, aid, Date.now() + 25 * 36e5]), 'expired');
+    await go('.sh [data-grant]'); await go('.sh [data-ok]'); assert.equal(await p.evaluate(([m, a]) => wfData.status(m, a), [mid, aid]), 'licensed'); await go('.sh [data-block]'); assert.equal(await p.evaluate(([m, a]) => wfData.status(m, a), [mid, aid]), 'blocked'); await go('.sh [data-block]'); assert.equal(await p.evaluate(([m, a]) => wfData.status(m, a), [mid, aid]), 'licensed');
+  });
+  await step('özet ve süzgeç: sayılar ve hareketler doğru; kayıtlar yeniden açılınca durur', async () => {
+    await go('.sh [data-x]'); await go('[data-tab=home]'); const k = await p.locator('.kp b').allInnerTexts(); assert.deepEqual(k, ['1', '1', '1', '0', '0', '0']); assert((await txt('.mn')).includes('Lisans açıldı')); await shot('5-ozet');
+    await go('[data-tab=members]'); await go('[data-f=trial]'); assert.equal(await p.locator('.rw').count(), 0); await go('[data-f=licensed]'); assert.equal(await p.locator('.rw').count(), 1); await p.fill('.sr', 'izmir'); await W(150); assert.equal(await p.locator('.rw').count(), 1); await p.fill('.sr', 'yokboyle'); await W(150); assert.equal(await p.locator('.rw').count(), 0);
+    await p.reload(); await p.waitForSelector('.tb'); const d = await db(); assert.equal(d.members.length, 1); assert.equal(d.apps.length, 1); assert(d.log.length >= 5);
+  });
+  await step('örnek veri, bildirim tercihleri, silme', async () => {
+    await go('[data-tab=settings]'); await go('[data-pref=cancel]'); assert.equal((await db()).prefs.cancel, false); await shot('6-ayarlar'); await go('[data-demo]'); let d = await db(); assert.equal(d.members.length, 5); assert.equal(d.apps.length, 1, 'aynı uygulama iki kez eklenmez'); await shot('7-ornek-ozet'); assert((await txt('.mn')).includes('gün kaldı'));
+    await go('[data-tab=members]'); await shot('8-uyeler'); await p.locator('.rw', { hasText: 'Deneme Hoca' }).tap(); await go('.sh [data-del]'); await go('.sh [data-yes]'); d = await db(); assert.equal(d.members.length, 4); assert(!d.access.some(x => x.memberId === mid));
+    await go('[data-tab=settings]'); await go('[data-wipe]'); await go('.sh [data-yes]'); d = await db(); assert.equal(d.members.length + d.apps.length + d.log.length, 0);
+  });
+  await step('geri tuşu: pencereyi kapatır, özete döner, özette çıkışa izin verir', async () => {
+    await go('[data-tab=apps]'); await go('[data-add]'); assert.equal(await p.evaluate(() => wfBack()), true); assert(!(await p.$('.bk'))); assert.equal(await p.evaluate(() => wfBack()), true); assert(await p.$('[data-tab=home].on')); assert.equal(await p.evaluate(() => wfBack()), false);
+  });
+  assert.deepEqual(errs, [], 'tarayıcı hatası'); console.log('\nHepsi geçti.'); await br.close();
+})().catch(e => { console.log('FAIL ', e.message.split('\n').slice(0, 6).join('\n      ')); process.exit(1); });

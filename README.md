@@ -1,0 +1,38 @@
+# WebFabrik Yönetim
+
+WebFabrik uygulamalarının üyelik ve lisans yönetimi. Yalnız yöneticinin telefonunda çalışır; mağazalarda yayınlanmaz.
+
+## Durum: yerel mod (0.1.0)
+
+Veritabanı henüz bağlı değil. Uygulamalar, üyeler, deneme ve lisans kayıtları yalnız bu telefonda (tarayıcı deposunda) durur. Ekranlar ve işlemler gerçek sistemde olacağı gibidir; veritabanı bağlanınca `www/js/data.js` içindeki işlevler sunucuya bağlanacak, ekran kodu aynı kalacak.
+
+Şu an çalışanlar:
+
+- Uygulama ekleme: ad, paket adı, mağaza bağlantıları, ücretsiz deneme süresi, lisans fiyatları
+- Üye ekleme ve düzenleme: ad soyad, kulüp, şehir, görev, e-posta, telefon
+- Deneme başlatma; haftalık, aylık, 3 aylık, 6 aylık, yıllık ya da özel tarihli lisans açma ve uzatma; iptal; engelleme
+- Özet: sayılar, 7 gün içinde bitecek lisanslar, son hareketler
+- Bildirim tercihleri (kaydedilir; bildirimler sunucu bağlanınca gelir)
+
+Henüz olmayanlar: gerçek üyelerin gelmesi, mağaza ödemelerinin işlenmesi, bildirimler, yönetici girişi.
+
+## Yapı
+
+| Yer | Ne |
+| --- | --- |
+| `app.config.json` | Paket adı, uygulama adı, sürüm |
+| `www/js/data.js` | Veri ve lisans kuralları |
+| `www/js/app.js` | Ekranlar |
+| `www/lang/tr.js` | Bütün arayüz metinleri |
+| `android/` | Capacitor Android projesi |
+| `tests/ui.cjs` | Arayüz testi (Playwright) |
+
+## Derleme
+
+```
+npm ci
+npx cap sync android
+cd android && ./gradlew assembleRelease
+```
+
+İmza için `android/keystore.properties` gerekir (depoya girmez). Depoya her gönderimde GitHub imzasız APK'yı derler ve `apk-build` dalına koyar.
