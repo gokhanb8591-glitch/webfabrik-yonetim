@@ -49,3 +49,11 @@ Uygulama `https://webfabrik.com.tr/api` adresindeki WebFabrik merkezine bağlan�
 - Altyapı bilgileri (hosting, veritabanı şifreleri, ek satırlar) sunucuya gönderilmez; yalnız telefonda şifreli durur ve yedek dosyasına girer.
 - Üyeler elle eklenmez; uygulamalara üye olanlar kendiliğinden görünür.
 - Test: `tests/ui.cjs` gerçek API'ye karşı çalışır (başlıktaki açıklamaya bak).
+
+## Fotoğraftan bilgi girişi (0.6.0)
+
+Altyapı ve uygulama formlarının başındaki düğme uygulama içi kamerayı açar (galeriden resim de seçilebilir); yazılar okunur, alanlara dağıtılır, kontrol ekranında düzeltilir ve forma yazılır. Kaydet'e basılmadan bir şey saklanmaz.
+
+- Okuma telefonun içindedir (`YaziOkuPlugin.java`, ML Kit Latin modeli APK'nın içinde). Fotoğraf dosyaya yazılmaz ve gönderilmez; kitaplığın kullanım istatistiği göndericisi `AndroidManifest.xml` içinde kaldırılmıştır.
+- `www/js/oku.js`: okunan satırları alanlara dağıtır (test: `node tests/oku.test.cjs`). `www/js/foto.js`: kamera ve kontrol ekranı (test: `tests/foto.cjs`).
+- Öykünücüde denemek için: `./gradlew assembleDebug -Pabi=x86_64`.

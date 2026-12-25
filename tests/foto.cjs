@@ -1,0 +1,44 @@
+/* Fotoğraftan bilgi girişi, tarayıcıda (telefon boyutu). Sunucu ve yazı okuyucu sahtedir, kamera tarayıcının deneme kamerasıdır; gerçek okuma yalnız Android'de çalışır.
+ * WF_BASE=http://127.0.0.1:8771 [WF_SHOTS=klasör] node tests/foto.cjs (www klasörünü sunan yerel sunucu gerekir) */
+const { chromium } = require('playwright'), assert = require('assert'), B = process.env.WF_BASE, SHOT = process.env.WF_SHOTS;
+(async () => {
+  const br = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }), errs = [];
+  const cx = await br.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, permissions: ['camera'] }), p = await cx.newPage(); p.setDefaultTimeout(8000);
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  const APP = { id: 7, slug: 'deneme', name: 'Deneme', trialHours: 24, prices: {} }, sent = [];
+  await cx.route('https://webfabrik.com.tr/**', r => { const q = r.request(), u = q.url(); sent.push(u + (q.postData() || '')); const body = /apps\/7$/.test(u) ? { app: Object.assign({}, APP, q.postDataJSON()) } : /auth\/login/.test(u) ? { token: 'a'.repeat(64), user: { email: 'y@example.com', emailVerified: true, isAdmin: true } } : { apps: [APP], members: [], events: [] }; r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, body: JSON.stringify({ ok: true, ...body }) }); });
+  await p.addInitScript(() => { window.okunan = []; window.gelen = []; window.Capacitor = { Plugins: { YaziOku: { oku: async o => { window.gelen.push(o.data.length); const r = window.okunan.length > 1 ? window.okunan.shift() : window.okunan[0]; if (r === 'hata') throw new Error('x'); return { lines: r }; } } } }; const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); window.akislar = []; navigator.mediaDevices.getUserMedia = async c => { if (window.izinYok) throw new DOMException('x', 'NotAllowedError'); const s = await g(c); window.akislar.push(s); return s; }; });
+  const col = (t, angle = 0) => t.map((text, i) => ({ text, x: 40, y: 40 + i * 50, w: Math.min(560, text.length * 16), h: 30, angle })), feed = (...a) => p.evaluate(x => { window.okunan = x; window.gelen = []; }, a);
+  const go = async q => { const l = p.locator(q).first(); await l.scrollIntoViewIfNeeded(); await l.tap(); }, shot = async n => { if (SHOT) await p.screenshot({ path: `${SHOT}/${n}.png` }); }, live = () => p.evaluate(() => akislar.filter(s => s.getTracks().some(t => t.readyState === 'live')).length);
+  const toast = t => p.waitForFunction(s => (document.querySelector('.ts.on') || {}).textContent && document.querySelector('.ts.on').textContent.includes(s), t), step = async (n, f) => { await f(); console.log('PASS ', n); }, snap = async () => { await p.waitForSelector('[data-shot]:not([disabled])'); await go('[data-shot]'); };
+  await p.goto(B + '/index.html'); for (let k = 0; k < 2; k++) { for (const c of '2580') await p.locator(`.kp2 [data-d="${c}"]`).tap(); await p.locator('.kp2 [data-go]').tap(); }
+  await p.fill('[data-k=email]', 'y@example.com'); await p.fill('[data-k=password]', 'sifre-12345'); await go('.af [type=submit]'); await go('[data-tab=apps]'); await go('[data-inf]');
+  const before = sent.length;
+
+  await step('çek, kontrol et, düzelt, forma yaz, kaydet', async () => {
+    await p.fill('[data-i=domain]', 'eski.com'); await shot('1-form'); await feed(col(['Hosting şirketi: Örnek Bilişim', 'Alan adı: ornek.com', 'Veritabanı adı: ornek_db', 'Kullanıcı adı: ornek_u', 'Şifre: aB0O1l$', 'Müşteri No: 48211', 'FTP şifresi: ftp-1', 'Bu kâğıdı kaybetme']));
+    await go('[data-foto]'); await p.waitForSelector('[data-shot]:not([disabled])'); assert.equal(await live(), 1); await shot('2-kamera'); await snap(); await p.waitForSelector('.fob'); assert.equal(await live(), 0, 'çekince kamera kapanır'); await shot('3-kontrol');
+    assert((await p.innerText('[data-it="1"]')).includes('eski.com'), 'formdaki eski değer gösterilir'); assert.equal(await p.locator('[data-it="4"] .foc i').count(), 7); assert.equal(await p.inputValue('[data-it="4"] [data-to]'), 'dbPass'); await p.locator('[data-it="4"]').scrollIntoViewIfNeeded(); await shot('4-sifre');
+    await p.fill('[data-it="4"] [data-iv]', 'aBOO1l$'); await go('[data-use]'); await toast('forma yazıldı'); await shot('5-dolu');
+    assert.equal((await p.evaluate(() => wfData.db().infra['7'])), undefined, 'Kaydet demeden saklanmaz'); await go('.sh [data-ok]');
+    assert.deepEqual(await p.evaluate(() => wfData.db().infra['7']), { rows: [{ label: 'Müşteri No', value: '48211', secret: false }, { label: 'FTP şifresi', value: 'ftp-1', secret: true }], hosting: 'Örnek Bilişim', domain: 'ornek.com', dbName: 'ornek_db', dbUser: 'ornek_u', dbPass: 'aBOO1l$' });
+    assert.equal(sent.length, before, 'hiçbir istek gitmez');
+  });
+  await step('başlıksız yazıya alan seçilir; aynı alan iki kez seçilemez', async () => {
+    await go('[data-inf]'); await feed(col(['kP7# mm2Q', 'baska yazi'])); await go('[data-foto]'); await snap(); await p.waitForSelector('details[open]'); await go('[data-use]'); await toast('seçilmedi');
+    await p.selectOption('[data-it="0"] [data-to]', 'dbPass'); assert.equal(await p.inputValue('[data-it="0"] [data-iv]'), 'kP7#mm2Q'); assert((await p.innerText('[data-it="0"]')).includes('kP7# ▯ mm2Q'), 'boşluk görünen yer söylenir'); await shot('7-bosluk'); await p.selectOption('[data-it="1"] [data-to]', 'dbPass'); await go('[data-use]'); await toast('iki kez'); await p.selectOption('[data-it="1"] [data-to]', 'skip'); await go('[data-use]'); assert.equal(await p.inputValue('[data-i=dbPass]'), 'kP7#mm2Q');
+  });
+  await step('yan çekilen fotoğraf döndürülüp yeniden okunur', async () => { await feed(col(['Alan adı: yan.com'], 90), col(['Alan adı: duz.com'])); await go('[data-foto]'); await snap(); await p.waitForSelector('.fob'); assert.equal(await p.evaluate(() => gelen.length), 2); assert.equal(await p.inputValue('[data-it="0"] [data-iv]'), 'duz.com'); assert.equal(await p.evaluate(() => wfBack()), true); assert(await p.$('.sh') && !(await p.$('.fo')), 'geri tuşu yalnız fotoğraf ekranını kapatır'); });
+  await step('yazı yok, okuma hatası, izin yok: açıklanır, yeniden denenir', async () => {
+    await feed([]); await go('[data-foto]'); await snap(); await p.waitForFunction(() => /bulunamadı/.test((document.querySelector('[data-fn]') || {}).textContent)); await feed('hata'); await snap(); await p.waitForFunction(() => /okunamadı/.test((document.querySelector('[data-fn]') || {}).textContent)); await go('[data-fx]'); assert.equal(await live(), 0);
+    await p.evaluate(() => { window.izinYok = true; }); await go('[data-foto]'); await p.waitForFunction(() => /izni verilmedi/.test((document.querySelector('[data-fn]') || {}).textContent)); await shot('6-izin');
+  });
+  await step('galeriden seçilen resim okunur; kilitlenince fotoğraf ekranı kapanır', async () => {
+    await feed(col(['Alan adı: galeri.com'])); const png = await p.screenshot(); const [fc] = await Promise.all([p.waitForEvent('filechooser'), go('[data-pick]')]); await fc.setFiles({ name: 'a.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector('.fob'); assert.equal(await p.inputValue('[data-it="0"] [data-iv]'), 'galeri.com');
+    await go('[data-fx]'); await p.evaluate(() => { window.izinYok = false; }); await go('[data-foto]'); await p.waitForSelector('[data-shot]:not([disabled])');
+    await p.evaluate(() => { const n = Date.now; let gizli = true; Object.defineProperty(document, 'hidden', { configurable: true, get: () => gizli }); document.dispatchEvent(new Event('visibilitychange')); Date.now = () => n() + 61000; gizli = false; document.dispatchEvent(new Event('visibilitychange')); Date.now = n; }); await p.waitForSelector('.lk'); await p.waitForTimeout(500); assert(!(await p.$('.fo'))); assert.equal(await live(), 0, 'kilitlenince kamera açık kalmaz');
+    for (const c of '2580') await p.locator(`.kp2 [data-d="${c}"]`).tap(); await p.locator('.kp2 [data-go]').tap(); await p.waitForSelector('.tb'); await go('[data-tab=apps]');
+  });
+  await step('uygulama formu: ad, paket adı ve fiyatlar', async () => { await go('[data-a]'); await feed(col(['Uygulama adı: Yeni Ad', 'Paket adı: com.ornek.yeni', 'Aylık: 299 TL'])); await go('[data-foto]'); await snap(); await p.waitForSelector('.fob'); await go('[data-use]'); assert.deepEqual([await p.inputValue('[data-k=name]'), await p.inputValue('[data-k=pkg]'), await p.inputValue('[data-p=m]')], ['Yeni Ad', 'com.ornek.yeni', '299']); });
+  assert.deepEqual(errs, []); await br.close(); console.log('TAMAM');
+})().catch(e => { console.error('KALDI', e); process.exit(1); });
