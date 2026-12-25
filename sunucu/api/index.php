@@ -15,9 +15,50 @@ set_exception_handler(function (Throwable $e) {
 });
 function kurulu_surum_guvenli(): int { try { return kurulu_surum(); } catch (Throwable $e) { return 0; } }
 
+/** İlk kurulum: veritabanı bilgisi denenir, ayar dosyası public_html dışına yazılır, tablolar kurulur. Ayar dosyası varken çalışmaz. */
+function ilk_kurulum(string $yol): never
+{
+    $ad = alan('dbName', 64); $kul = alan('dbUser', 64); $sifre = govde()['dbPass'] ?? ''; $yon = mb_strtolower(alan('adminEmail', 190)); $gon = mb_strtolower(alan('sender', 190));
+    if (!preg_match('/^[A-Za-z0-9_]+$/', $ad)) throw new Hata('hata.alan', 400, ['dbName']);
+    if (!preg_match('/^[A-Za-z0-9_]+$/', $kul)) throw new Hata('hata.alan', 400, ['dbUser']);
+    if (!is_string($sifre) || $sifre === '' || strlen($sifre) > 200) throw new Hata('hata.alan', 400, ['dbPass']);
+    if (!filter_var($yon, FILTER_VALIDATE_EMAIL)) throw new Hata('hata.eposta');
+    $alan_adi = preg_replace('/^www\./', '', strtolower((string) ($_SERVER['HTTP_HOST'] ?? 'localhost')));
+    $alan_adi = preg_match('/^[a-z0-9.-]+(:\d+)?$/', $alan_adi) ? preg_replace('/:\d+$/', '', $alan_adi) : 'localhost';
+    if (!filter_var($gon, FILTER_VALIDATE_EMAIL)) $gon = 'bilgi@' . $alan_adi;
+    Wf::$ayar = [
+        'db' => ['host' => 'localhost', 'name' => $ad, 'user' => $kul, 'pass' => $sifre],
+        'gizli_anahtar' => bin2hex(random_bytes(32)),
+        'kurulum_anahtari' => bin2hex(random_bytes(12)),
+        'yoneticiler' => [$yon],
+        'posta' => ['gonderen' => $gon, 'ad' => 'WebFabrik'],
+        'google_istemciler' => [],
+        'izinli_kaynaklar' => ['https://' . $alan_adi, 'https://www.' . $alan_adi, 'https://localhost', 'capacitor://localhost'],
+    ];
+    try { Wf::db(); } catch (PDOException $e) { Wf::$pdo = null; throw new Hata('hata.db_baglanti'); }
+    $klasor = dirname($yol);
+    if (!is_dir($klasor) && !@mkdir($klasor, 0700, true)) throw new Hata('hata.ayar_yazilamadi', 500, [$klasor]);
+    $icerik = "<?php\n/* WebFabrik API ayarları. Kurulum sayfası oluşturdu. Bu dosya public_html dışında durur; kimseyle paylaşma.\n * Alanların açıklaması: depodaki sunucu/ayar/config.ornek.php */\nreturn " . var_export(Wf::$ayar, true) . ";\n";
+    if (@file_put_contents($yol, $icerik, LOCK_EX) === false) throw new Hata('hata.ayar_yazilamadi', 500, [$klasor]);
+    @chmod($yol, 0600);
+    yanit(['surum' => kur(), 'gonderen' => $gon, 'kurulumAnahtari' => Wf::$ayar['kurulum_anahtari']], 201);
+}
+
+$yontem = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+// ---------- Yol ----------
+$yol = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$taban = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');     // örn. /api
+if ($taban !== '' && str_starts_with($yol, $taban)) $yol = substr($yol, strlen($taban));
+$yol = '/' . trim(preg_replace('#^/index\.php#', '', $yol), '/');
+
 // ---------- Ayar ----------
 $ayarYolu = getenv('WF_CONFIG') ?: dirname(__DIR__, 2) . '/webfabrik-ayar/config.php';
-if (!is_file($ayarYolu)) hata_yanit(new Hata('hata.kurulum_yok', 503));
+if (!is_file($ayarYolu)) {
+    // İlk kurulum: ayar dosyası yokken yalnız durum ve ayar yazma uçları çalışır (bkz. kurulum.html).
+    if ($yol === '/v1/durum' && $yontem === 'GET') yanit(['surum' => WF_SURUM, 'ayar' => false, 'kurulu' => false, 'zaman' => time() * 1000]);
+    if ($yol === '/v1/kurulum/ayar' && $yontem === 'POST') ilk_kurulum($ayarYolu);
+    hata_yanit(new Hata('hata.kurulum_yok', 503));
+}
 Wf::$ayar = require $ayarYolu;
 if (strlen((string) (Wf::$ayar['gizli_anahtar'] ?? '')) < 32 || str_starts_with((string) Wf::$ayar['gizli_anahtar'], 'BURAYA')) hata_yanit(new Hata('hata.kurulum_yok', 503));
 
@@ -30,17 +71,10 @@ if ($kaynak !== '' && in_array($kaynak, Wf::$ayar['izinli_kaynaklar'] ?? [], tru
     header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
     header('Access-Control-Max-Age: 600');
 }
-$yontem = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($yontem === 'OPTIONS') { http_response_code(204); exit; }
 
-// ---------- Yol ----------
-$yol = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-$taban = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');     // örn. /api
-if ($taban !== '' && str_starts_with($yol, $taban)) $yol = substr($yol, strlen($taban));
-$yol = '/' . trim(preg_replace('#^/index\.php#', '', $yol), '/');
-
 // Kurulum ve durum, tablolar olmadan da çalışır.
-if ($yol === '/v1/durum' && $yontem === 'GET') yanit(['surum' => WF_SURUM, 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'zaman' => time() * 1000]);
+if ($yol === '/v1/durum' && $yontem === 'GET') yanit(['surum' => WF_SURUM, 'ayar' => true, 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'zaman' => time() * 1000]);
 if ($yol === '/v1/kurulum' && $yontem === 'POST') {
     $a = (string) (Wf::$ayar['kurulum_anahtari'] ?? '');
     if (strlen($a) < 16 || str_starts_with($a, 'BURAYA') || !hash_equals($a, (string) (govde()['anahtar'] ?? ''))) throw new Hata('hata.kurulum_anahtari', 403);

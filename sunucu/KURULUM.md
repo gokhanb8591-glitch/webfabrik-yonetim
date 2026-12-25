@@ -2,21 +2,15 @@
 
 Gerekenler: PHP 8.1 ya da üstü (pdo_mysql, curl, mbstring, sodium gerekmez), MySQL 5.7+ ya da MariaDB 10.3+, https.
 
-## Dosyalar nereye
-
-| Depoda | Sunucuda |
-| --- | --- |
-| `sunucu/api/` içindeki her şey (`.htaccess` dahil) | `public_html/api/` |
-| `sunucu/ayar/config.ornek.php` | `/home/KULLANICI/webfabrik-ayar/config.php` (public_html DIŞINDA) |
-
 ## Adımlar
 
 1. cPanel > MySQL Veritabanları: merkez veritabanını ve kullanıcısını oluştur, kullanıcıya TÜM AYRICALIKLAR ver.
-2. `config.php` dosyasını doldur: veritabanı şifresi, yönetici e-postası, iki rastgele anahtar, gönderen e-posta adresi.
-3. Dosyaları yükle.
-4. Tarayıcıda `https://ALANADI/api/kurulum.html` adresini aç, kurulum anahtarını gir, "Tabloları kur"a bas.
-5. `https://ALANADI/api/v1/durum` adresi `"kurulu": true` göstermeli.
-6. Kurulumdan sonra `config.php` içindeki `kurulum_anahtari` değerini boşalt (`''`). Güncelleme gerektiğinde yeniden doldurursun.
+2. `sunucu/api/` içindeki her şeyi (`.htaccess` dahil) `public_html/api/` içine yükle.
+3. Tarayıcıda `https://ALANADI/api/kurulum.html` adresini aç; veritabanı adı, kullanıcı adı, şifresi ve yönetici e-postasını gir, **Kur**'a bas.
+   Sayfa ayar dosyasını `public_html` dışına (`/home/KULLANICI/webfabrik-ayar/config.php`) yazar, rastgele anahtarları üretir ve tabloları kurar. Bu form yalnız ayar dosyası yokken çalışır.
+4. `https://ALANADI/api/v1/durum` adresi `"kurulu": true` göstermeli.
+
+Ayar dosyasını elle hazırlamak istersen örneği `sunucu/ayar/config.ornek.php`. Sonraki sürümlerde tablolar değişirse aynı sayfa kurulum anahtarını (config.php içindeki `kurulum_anahtari`) sorar.
 
 ## Güvenlik notları
 

@@ -6,6 +6,8 @@ return [
     'hata.govde' => 'Gönderilen bilgi okunamadı.',
     'hata.sunucu' => 'Sunucuda bir sorun oluştu. Biraz sonra yeniden dene.',
     'hata.kurulum_yok' => 'Sunucu henüz kurulmamış.',
+    'hata.db_baglanti' => 'Veritabanına bağlanılamadı. Veritabanı adını, kullanıcı adını ve şifresini kontrol et; kullanıcının bu veritabanına eklendiğinden emin ol.',
+    'hata.ayar_yazilamadi' => 'Ayar dosyası yazılamadı: {0}',
     'hata.kurulum_anahtari' => 'Kurulum anahtarı yanlış ya da ayar dosyasında tanımlı değil.',
     'hata.oturum' => 'Oturumun kapanmış. Yeniden giriş yap.',
     'hata.baska_cihaz' => 'Hesabın başka bir cihazda açıldığı için bu cihazdaki oturum kapandı.',

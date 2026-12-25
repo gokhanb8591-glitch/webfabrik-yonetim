@@ -11,7 +11,17 @@ const near = (ms, hours) => Math.abs(ms - Date.now() - hours * 36e5) < 120000, d
 const T = []; const test = (n, f) => T.push([n, f]);
 let admin, u1, u2, appId;
 
-test('kurulum: anahtarsız olmaz; anahtarla tablolar kurulur; yeniden çalıştırılabilir', async () => {
+const CFG = process.env.WF_FIRST_CONFIG;
+if (CFG) test('ilk kurulum: ayar dosyası yokken form çalışır; yanlış şifreyle yazmaz; dosyayı web dışına yazar, tabloları kurar; ikinci kez çalışmaz', async () => {
+  const s = await ok('GET', '/v1/durum'); assert.equal(s.ayar, false); assert.equal(s.kurulu, false); await fail(503, 'hata.kurulum_yok', 'POST', '/v1/auth/login', { email: 'a@b.co', password: 'x' });
+  const v = { dbName: process.env.WF_DB_NAME, dbUser: 'wf', dbPass: 'yanlis', adminEmail: 'Yonetici@example.com' }; await fail(400, 'hata.db_baglanti', 'POST', '/v1/kurulum/ayar', v); assert(!fs.existsSync(CFG), 'yanlış şifreyle dosya yazılmaz');
+  await fail(400, 'hata.alan', 'POST', '/v1/kurulum/ayar', { ...v, dbName: "x'; DROP" }); await fail(400, 'hata.eposta', 'POST', '/v1/kurulum/ayar', { ...v, dbPass: process.env.WF_DB_PASS, adminEmail: 'yok' });
+  const r = await call('POST', '/v1/kurulum/ayar', { ...v, dbPass: process.env.WF_DB_PASS }); assert.equal(r.s, 201, JSON.stringify(r.j)); assert.equal(r.j.surum, 1); assert.equal(r.j.gonderen, 'bilgi@127.0.0.1');
+  const txt = fs.readFileSync(CFG, 'utf8'); assert(txt.startsWith('<?php') && txt.includes("'yonetici@example.com'")); assert.equal(fs.statSync(CFG).mode & 0o777, 0o600, 'dosya yalnız sahibine açık');
+  await fail(404, null, 'POST', '/v1/kurulum/ayar', { ...v, dbPass: process.env.WF_DB_PASS }); const d = await ok('GET', '/v1/durum'); assert.equal(d.ayar, true); assert.equal(d.kurulu, true);
+  const reg = await ok('POST', '/v1/auth/register', { email: 'ilk@example.com', password: 'ilk-sifre-123' }); assert(reg.token, 'kurulumdan sonra üyelik çalışır');
+});
+else test('kurulum: anahtarsız olmaz; anahtarla tablolar kurulur; yeniden çalıştırılabilir', async () => {
   assert.equal((await ok('GET', '/v1/durum')).kurulu, false); await fail(500, 'hata.kurulum_yok', 'POST', '/v1/auth/login', { email: 'a@b.co', password: 'x' });
   await fail(403, 'hata.kurulum_anahtari', 'POST', '/v1/kurulum', { anahtar: 'yanlis' }); assert.equal((await ok('POST', '/v1/kurulum', { anahtar: 'test-kurulum-anahtari-123' })).surum, 1); await ok('POST', '/v1/kurulum', { anahtar: 'test-kurulum-anahtari-123' }); assert.equal((await ok('GET', '/v1/durum')).kurulu, true);
 });
@@ -85,4 +95,4 @@ test('hız sınırı ve tarayıcı izinleri: çok yanlış giriş bekletir; izin
   let r = await call('GET', '/v1/durum', null, null, { Origin: 'https://localhost' }); assert.equal(r.h.get('access-control-allow-origin'), 'https://localhost'); r = await call('GET', '/v1/durum', null, null, { Origin: 'https://kotu.example' }); assert.equal(r.h.get('access-control-allow-origin'), null); r = await call('OPTIONS', '/v1/me', null, null, { Origin: 'https://localhost' }); assert.equal(r.s, 204);
   r = await fetch(API + '/v1/auth/login', { method: 'POST', body: '{bozuk' }); assert.equal(r.status, 400);
 });
-(async () => { let p = 0; for (const [n, f] of T) { try { await f(); p++; console.log('PASS ', n); } catch (e) { console.log('FAIL ', n, '\n      ', String(e.message).split('\n')[0].slice(0, 400), (String(e.stack).match(/sunucu\.test\.cjs:\d+:\d+/) || [''])[0]); break; } } console.log(`\nToplam: ${T.length}  Geçti: ${p}`); process.exit(p === T.length ? 0 : 1); })();
+(async () => { let p = 0; if (CFG) T.length = 1; for (const [n, f] of T) { try { await f(); p++; console.log('PASS ', n); } catch (e) { console.log('FAIL ', n, '\n      ', String(e.message).split('\n')[0].slice(0, 400), (String(e.stack).match(/sunucu\.test\.cjs:\d+:\d+/) || [''])[0]); break; } } console.log(`\nToplam: ${T.length}  Geçti: ${p}`); process.exit(p === T.length ? 0 : 1); })();

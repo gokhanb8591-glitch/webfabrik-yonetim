@@ -6,39 +6,60 @@
 <meta name="robots" content="noindex">
 <title>WebFabrik API kurulumu</title>
 <style>
-body{font:16px/1.5 system-ui,sans-serif;max-width:520px;margin:40px auto;padding:0 16px;color:#353A40}
-h1{font-size:22px}label{display:block;font-weight:600;margin:16px 0 6px}
+body{font:16px/1.5 system-ui,sans-serif;max-width:540px;margin:40px auto;padding:0 16px;color:#353A40}
+h1{font-size:22px}label{display:block;font-weight:600;margin:14px 0 6px}small{font-weight:400;color:#5A626B}
 input{width:100%;box-sizing:border-box;min-height:48px;border:1px solid #c9d0d6;border-radius:10px;padding:0 12px;font:inherit}
-button{min-height:48px;margin-top:14px;padding:0 20px;border:0;border-radius:10px;background:#353A40;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+button{min-height:48px;margin-top:16px;padding:0 20px;border:0;border-radius:10px;background:#353A40;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+button:disabled{opacity:.5}
 pre{background:#F4F6F7;border-radius:10px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}
-.ok{color:#007F77;font-weight:700}.er{color:#B3261E;font-weight:700}
+.ok{color:#007F77;font-weight:700}.er{color:#B3261E;font-weight:700}[hidden]{display:none}
 </style>
 </head>
 <body>
 <h1>WebFabrik API kurulumu</h1>
-<p>Bu sayfa veritabanı tablolarını oluşturur ya da günceller. Var olan kayıtlara dokunmaz; güncellemelerden sonra yeniden çalıştırılabilir.</p>
 <p id="durum">Sunucu durumu okunuyor…</p>
-<form id="f">
-<label for="a">Kurulum anahtarı (config.php içindeki <code>kurulum_anahtari</code>)</label>
-<input id="a" type="password" autocomplete="off" required>
-<button type="submit">Tabloları kur</button>
+
+<form id="ilk" hidden>
+<p>İlk kurulum: veritabanı bilgilerini gir. Ayar dosyası <code>public_html</code> dışındaki <code>webfabrik-ayar</code> klasörüne yazılır ve tablolar oluşturulur. Bu form yalnız bir kez çalışır.</p>
+<label for="dbName">Veritabanı adı</label><input id="dbName" autocomplete="off" autocapitalize="none" required>
+<label for="dbUser">Veritabanı kullanıcı adı</label><input id="dbUser" autocomplete="off" autocapitalize="none" required>
+<label for="dbPass">Veritabanı şifresi</label><input id="dbPass" type="password" autocomplete="off" required>
+<label for="adminEmail">Yönetici e-postası <small>(bu adresle üye olan hesap yönetici olur, bildirimler buraya gelir)</small></label><input id="adminEmail" type="email" autocomplete="off" required>
+<label for="sender">Gönderen e-posta adresi <small>(bu hostingde açılmış bir hesap; boş bırakırsan bilgi@alanadı)</small></label><input id="sender" type="email" autocomplete="off">
+<button type="submit">Kur</button>
+</form>
+
+<form id="guncelle" hidden>
+<p>Tabloları güncellemek için ayar dosyasındaki kurulum anahtarını gir. Var olan kayıtlara dokunulmaz.</p>
+<label for="a">Kurulum anahtarı <small>(webfabrik-ayar/config.php içindeki kurulum_anahtari)</small></label><input id="a" type="password" autocomplete="off" required>
+<button type="submit">Tabloları güncelle</button>
 </form>
 <pre id="sonuc" hidden></pre>
 <script>
-var d = document.getElementById('durum'), s = document.getElementById('sonuc');
+var d = document.getElementById('durum'), s = document.getElementById('sonuc'), ilk = document.getElementById('ilk'), gun = document.getElementById('guncelle');
+function yaz(ok, t) { s.hidden = false; s.className = ok ? 'ok' : 'er'; s.textContent = t; }
+function gonder(yol, veri, form, basari) {
+  var b = form.querySelector('button'); b.disabled = true;
+  fetch(yol, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(veri) })
+    .then(function (r) { return r.json(); })
+    .then(function (j) { b.disabled = false; if (j.ok) { yaz(true, basari(j)); durum(); } else yaz(false, j.hata.mesaj); })
+    .catch(function () { b.disabled = false; yaz(false, 'İstek gönderilemedi.'); });
+}
 function durum() {
   fetch('v1/durum').then(function (r) { return r.json(); }).then(function (j) {
-    if (j.ok) { d.className = j.kurulu ? 'ok' : ''; d.textContent = j.kurulu ? 'Sunucu çalışıyor ve tablolar kurulu (sürüm ' + j.surum + ').' : 'Sunucu çalışıyor; tablolar henüz kurulmamış.'; }
-    else { d.className = 'er'; d.textContent = j.hata.mesaj + ' Ayar dosyasını (webfabrik-ayar/config.php) kontrol et.'; }
-  }).catch(function () { d.className = 'er'; d.textContent = 'Sunucuya ulaşılamadı. Dosyaların public_html/api içinde olduğundan emin ol.'; });
+    if (!j.ok) { d.className = 'er'; d.textContent = j.hata.mesaj; return; }
+    ilk.hidden = j.ayar; gun.hidden = !j.ayar || j.kurulu;
+    d.className = j.kurulu ? 'ok' : '';
+    d.textContent = !j.ayar ? 'Sunucu çalışıyor; henüz kurulmamış.' : j.kurulu ? 'Kurulum tamam: sunucu çalışıyor ve tablolar güncel (sürüm ' + j.surum + ').' : 'Sunucu çalışıyor; tablolar güncel değil.';
+  }).catch(function () { d.className = 'er'; d.textContent = 'Sunucuya ulaşılamadı. Dosyaların public_html/api içinde olduğundan ve .htaccess dosyasının yüklendiğinden emin ol.'; });
 }
-document.getElementById('f').onsubmit = function (e) {
-  e.preventDefault();
-  fetch('v1/kurulum', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ anahtar: document.getElementById('a').value }) })
-    .then(function (r) { return r.json(); })
-    .then(function (j) { s.hidden = false; s.className = j.ok ? 'ok' : 'er'; s.textContent = j.ok ? 'Kurulum tamam. Tablo sürümü: ' + j.surum : j.hata.mesaj; durum(); })
-    .catch(function () { s.hidden = false; s.className = 'er'; s.textContent = 'İstek gönderilemedi.'; });
+// Paketle gelen varsayılanlar (yalnız veritabanı adı ve kullanıcı adı; şifre içermez)
+fetch('kurulum-varsayilan.json').then(function (r) { return r.ok ? r.json() : {}; }).then(function (v) { ['dbName', 'dbUser', 'sender'].forEach(function (k) { if (v[k]) document.getElementById(k).value = v[k]; }); }).catch(function () {});
+ilk.onsubmit = function (e) {
+  e.preventDefault(); var v = {}; ['dbName', 'dbUser', 'dbPass', 'adminEmail', 'sender'].forEach(function (k) { v[k] = document.getElementById(k).value; });
+  gonder('v1/kurulum/ayar', v, ilk, function (j) { document.getElementById('dbPass').value = ''; return 'Kurulum tamam. Tablo sürümü: ' + j.surum + '\nBildirimlerin gönderen adresi: ' + j.gonderen + '\nBu adres hostingde açık bir e-posta hesabı olmalı.'; });
 };
+gun.onsubmit = function (e) { e.preventDefault(); gonder('v1/kurulum', { anahtar: document.getElementById('a').value }, gun, function (j) { return 'Tablolar güncellendi. Sürüm: ' + j.surum; }); };
 durum();
 </script>
 </body>
