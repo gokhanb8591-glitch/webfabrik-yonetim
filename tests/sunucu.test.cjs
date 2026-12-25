@@ -1,0 +1,88 @@
+/* WebFabrik API testi. Gerekenler: PHP 8.1+, boş bir MySQL/MariaDB veritabanı.
+ * WF_CONFIG=/yol/test-config.php php -S 127.0.0.1:8770 tests/sunucu-router.php
+ * WF_API=http://127.0.0.1:8770/api WF_MAIL=/yol/posta-klasoru node tests/sunucu.test.cjs */
+const assert = require('assert'), fs = require('fs'), path = require('path'), API = process.env.WF_API, MAIL = process.env.WF_MAIL;
+const call = async (method, p, body, token, headers = {}) => { const r = await fetch(API + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined }); let j = null; try { j = await r.json(); } catch (_) {} return { s: r.status, j, h: r.headers }; };
+const ok = async (...a) => { const r = await call(...a); assert(r.j && r.j.ok, `${a[0]} ${a[1]} → ${r.s} ${JSON.stringify(r.j)}`); return r.j; };
+const fail = async (status, kod, ...a) => { const r = await call(...a); assert.equal(r.s, status, `${a[0]} ${a[1]} → ${r.s} ${JSON.stringify(r.j)}`); assert.equal(r.j.ok, false); if (kod) assert.equal(r.j.hata.kod, kod); assert(r.j.hata.mesaj && !r.j.hata.mesaj.startsWith('hata.'), 'mesaj metni var'); return r.j; };
+const mails = () => fs.readdirSync(MAIL).sort().map(f => JSON.parse(fs.readFileSync(path.join(MAIL, f), 'utf8')));
+const code = to => { const m = mails().filter(x => x.kime === to).pop(); assert(m, 'e-posta gitti: ' + to); return /(\d{6})/.exec(m.konu)[1]; };
+const near = (ms, hours) => Math.abs(ms - Date.now() - hours * 36e5) < 120000, dev = (id, app = 'btt') => ({ device: { id, name: 'Test ' + id }, app });
+const T = []; const test = (n, f) => T.push([n, f]);
+let admin, u1, u2, appId;
+
+test('kurulum: anahtarsız olmaz; anahtarla tablolar kurulur; yeniden çalıştırılabilir', async () => {
+  assert.equal((await ok('GET', '/v1/durum')).kurulu, false); await fail(500, 'hata.kurulum_yok', 'POST', '/v1/auth/login', { email: 'a@b.co', password: 'x' });
+  await fail(403, 'hata.kurulum_anahtari', 'POST', '/v1/kurulum', { anahtar: 'yanlis' }); assert.equal((await ok('POST', '/v1/kurulum', { anahtar: 'test-kurulum-anahtari-123' })).surum, 1); await ok('POST', '/v1/kurulum', { anahtar: 'test-kurulum-anahtari-123' }); assert.equal((await ok('GET', '/v1/durum')).kurulu, true);
+});
+test('yol ve yetki: olmayan adres 404, yanlış yöntem 405, girişsiz 401, kaynak klasörü kapalı', async () => {
+  await fail(404, 'hata.bulunamadi', 'GET', '/v1/yok'); const k = await fetch(API + '/kurulum.html'); assert.equal(k.status, 200); assert((await k.text()).includes('WebFabrik API kurulumu')); await fail(405, 'hata.yontem', 'GET', '/v1/auth/login'); await fail(401, 'hata.oturum', 'GET', '/v1/me'); await fail(401, 'hata.oturum', 'GET', '/v1/admin/members', null, 'f'.repeat(64));
+});
+test('kayıt: e-posta ve şifre denetlenir; aynı e-posta ikinci kez olmaz; doğrulama kodu e-postayla gider', async () => {
+  await fail(400, 'hata.eposta', 'POST', '/v1/auth/register', { email: 'yanlis', password: '12345678' }); await fail(400, 'hata.sifre_kisa', 'POST', '/v1/auth/register', { email: 'hoca@example.com', password: '123' });
+  const r = await ok('POST', '/v1/auth/register', { email: 'Hoca@Example.com', password: 'gizli-sifre-1', ...dev('d1') }); u1 = r.token; assert.equal(r.user.email, 'hoca@example.com'); assert.deepEqual(r.user.needs, ['verify', 'profile', 'kvkk']); assert.equal(r.user.isAdmin, false); assert(/^[a-f0-9]{64}$/.test(u1));
+  await fail(409, 'hata.eposta_kayitli', 'POST', '/v1/auth/register', { email: 'hoca@example.com', password: 'baska-sifre-1' }); assert(/^\d{6}$/.test(code('hoca@example.com')));
+  await fail(401, 'hata.giris', 'POST', '/v1/auth/login', { email: 'hoca@example.com', password: 'yanlis-sifre' }); await fail(401, 'hata.giris', 'POST', '/v1/auth/login', { email: 'yok@example.com', password: 'gizli-sifre-1' });
+});
+test('yönetici: ayardaki e-posta ancak doğrulanınca yönetici olur; uygulama ekler', async () => {
+  const r = await ok('POST', '/v1/auth/register', { email: 'yonetici@example.com', password: 'yonetici-sifre-1', ...dev('adm', 'yonetim') }); admin = r.token; assert.equal(r.user.isAdmin, false, 'doğrulanmadan yönetici değil'); await fail(403, 'hata.yetki', 'GET', '/v1/admin/apps', null, admin);
+  await fail(400, 'hata.kod', 'POST', '/v1/auth/verify', { code: '000000' }, admin); assert.equal((await ok('POST', '/v1/auth/verify', { code: code('yonetici@example.com') }, admin)).user.isAdmin, true);
+  await fail(403, 'hata.yetki', 'GET', '/v1/admin/apps', null, u1); await fail(400, 'hata.alan', 'POST', '/v1/admin/apps', { slug: 'Büyük Harf', name: 'X' }, admin);
+  const a = (await ok('POST', '/v1/admin/apps', { slug: 'btt', name: 'Bulut Taktik Tahtam', pkg: 'com.buluttaktik.tahtam', trialHours: 24, prices: { m: 299, y: 2249, zz: 5 }, maxDevices: 2 }, admin)).app; appId = a.id; assert.deepEqual(a.prices, { m: 299, y: 2249 }); assert.equal(a.maxDevices, 2);
+  await fail(409, 'hata.kisa_ad_kayitli', 'POST', '/v1/admin/apps', { slug: 'btt', name: 'Yine' }, admin); assert.equal((await ok('PUT', '/v1/admin/apps/' + appId, { name: 'Bulut Taktik Tahtam', pkg: 'com.buluttaktik.tahtam', playUrl: 'https://play.google.com/x', trialHours: 24, prices: { m: 299, y: 2249 } }, admin)).app.playUrl, 'https://play.google.com/x');
+  const pub = (await ok('GET', '/v1/apps/btt')).app; assert.equal(pub.name, 'Bulut Taktik Tahtam'); assert.equal(pub.id, undefined, 'herkese açık görünümde iç bilgiler yok'); await fail(404, 'hata.uygulama', 'GET', '/v1/apps/yok');
+});
+test('deneme: e-posta doğrulanmadan, form ve KVKK onayı olmadan başlamaz; başlayınca 24 saat sürer ve yöneticiye e-posta gider', async () => {
+  let r = await ok('POST', '/v1/apps/btt/start', {}, u1); assert.equal(r.access.state, 'none'); assert.equal(r.trialDenied, 'needs');
+  await ok('POST', '/v1/auth/verify', { code: code('hoca@example.com') }, u1); await fail(400, 'hata.ad', 'PUT', '/v1/me', { name: 'A', club: 'Örnek Spor', city: 'İzmir', kvkk: true }, u1); await fail(400, 'hata.kulup', 'PUT', '/v1/me', { name: 'Ali Kaya', club: '', city: 'İzmir', kvkk: true }, u1); await fail(400, 'hata.kvkk', 'PUT', '/v1/me', { name: 'Ali Kaya', club: 'Örnek Spor', city: 'İzmir' }, u1);
+  r = await ok('PUT', '/v1/me', { name: "Ali O'Kaya", club: 'Örnek Spor', city: 'İzmir', role: 'Antrenör', phone: '+90 (555) 111 22 33<script>', kvkk: true }, u1); assert.deepEqual(r.user.needs, []); assert.equal(r.user.phone, '+90 (555) 111 22 33'); assert.equal(r.user.name, "Ali O'Kaya");
+  const before = mails().length; r = await ok('POST', '/v1/apps/btt/start', {}, u1); assert.equal(r.access.state, 'trial'); assert(near(r.access.trialEnd, 24)); assert.equal(r.trialDenied, null); assert(Math.abs(r.access.serverTime - Date.now()) < 60000);
+  const m = mails().slice(before); assert.equal(m.length, 1); assert.equal(m[0].kime.toLowerCase(), 'yonetici@example.com'); assert(m[0].konu.includes("Ali O'Kaya") && m[0].govde.includes('Örnek Spor') && m[0].govde.includes('İzmir') && m[0].govde.includes('hoca@example.com'));
+  const end = r.access.trialEnd; r = await ok('POST', '/v1/apps/btt/start', {}, u1); assert.equal(r.access.trialEnd, end, 'yeniden açınca deneme uzamaz'); assert.equal(mails().length, before + 1, 'bildirim bir kez gider'); assert.equal((await ok('GET', '/v1/apps/btt/status', null, u1)).access.state, 'trial');
+});
+test('deneme tekrarı: aynı telefonda başka hesap yeni deneme alamaz', async () => {
+  const r = await ok('POST', '/v1/auth/register', { email: 'ikinci@example.com', password: 'ikinci-sifre-1', ...dev('d1') }); u2 = r.token; await ok('POST', '/v1/auth/verify', { code: code('ikinci@example.com') }, u2); await ok('PUT', '/v1/me', { name: 'Can Demir', club: 'Deneme Gençlik', city: 'Ankara', kvkk: true }, u2);
+  const s = await ok('POST', '/v1/apps/btt/start', {}, u2); assert.equal(s.trialDenied, 'device'); assert.equal(s.access.state, 'expired');
+});
+test('yönetim: üyeler aranır; lisans açılır, uzatılır, özel tarih verilir, iptal edilir; deneme başlatılır', async () => {
+  let l = (await ok('GET', '/v1/admin/members', null, admin)).members; assert.equal(l.length, 3); const m1 = l.find(x => x.email === 'hoca@example.com'), m2 = l.find(x => x.email === 'ikinci@example.com'); assert.equal(m1.access[0].state, 'trial'); assert.equal(m1.club, 'Örnek Spor');
+  assert.equal((await ok('GET', '/v1/admin/members?q=' + encodeURIComponent("O'Kaya"), null, admin)).members.length, 1); assert.equal((await ok('GET', '/v1/admin/members?q=' + encodeURIComponent('%'), null, admin)).members.length, 0, 'joker karakter aramayı açmaz'); assert.equal((await ok('GET', '/v1/admin/members?q=ankara', null, admin)).members.length, 1);
+  await fail(400, 'hata.alan', 'POST', `/v1/admin/members/${m1.id}/grant`, { appId, plan: 'zz' }, admin); await fail(404, 'hata.uygulama', 'POST', `/v1/admin/members/${m1.id}/grant`, { appId: 999, plan: 'y' }, admin); await fail(404, 'hata.uye', 'POST', '/v1/admin/members/999/grant', { appId, plan: 'y' }, admin);
+  let a = (await ok('POST', `/v1/admin/members/${m1.id}/grant`, { appId, plan: 'y' }, admin)).access; assert.equal(a.state, 'licensed'); assert(near(a.licEnd, 365 * 24)); assert.equal(a.source, 'manual'); const end = a.licEnd;
+  a = (await ok('POST', `/v1/admin/members/${m1.id}/grant`, { appId, plan: 'm' }, admin)).access; assert.equal(a.licEnd, end + 30 * 864e5, 'uzatma bitişe eklenir'); assert.equal((await ok('GET', '/v1/apps/btt/status', null, u1)).access.state, 'licensed');
+  const until = Date.UTC(2031, 5, 30, 20, 59, 59); a = (await ok('POST', `/v1/admin/members/${m1.id}/grant`, { appId, until }, admin)).access; assert.equal(a.licEnd, until); assert.equal(a.plan, 'custom'); await fail(400, 'hata.alan', 'POST', `/v1/admin/members/${m1.id}/grant`, { appId, until: Date.now() - 1000 }, admin);
+  const s = (await ok('GET', '/v1/admin/summary', null, admin)).counts; assert.deepEqual(s, { apps: 1, members: 3, licensed: 1, trial: 0, blocked: 0 });
+  a = (await ok('POST', `/v1/admin/members/${m1.id}/revoke`, { appId }, admin)).access; assert.equal(a.state, 'trial', 'süren deneme varsa üye denemeye döner'); a = (await ok('POST', `/v1/admin/members/${m2.id}/trial`, { appId }, admin)).access; assert.equal(a.state, 'trial'); assert(near(a.trialEnd, 24));
+  a = (await ok('POST', `/v1/admin/members/${m2.id}/grant`, { appId, plan: 'w' }, admin)).access; assert(near(a.licEnd, 7 * 24)); const ex = (await ok('GET', '/v1/admin/summary', null, admin)).expiring; assert.equal(ex.length, 1); assert.equal(ex[0].name, 'Can Demir');
+  const ev = (await ok('GET', '/v1/admin/events', null, admin)).events; assert(ev.length >= 8); assert.equal(ev[0].text, 'Lisans açıldı'); assert.equal(ev[0].member, 'Can Demir'); assert.equal((await ok('GET', `/v1/admin/members/${m1.id}`, null, admin)).member.access.length, 1);
+});
+test('engel: engellenen üyenin oturumu kapanır, giremez; engel kalkınca girer; yönetici kendini engelleyemez', async () => {
+  const l = (await ok('GET', '/v1/admin/members', null, admin)).members, m1 = l.find(x => x.email === 'hoca@example.com'), me = l.find(x => x.email === 'yonetici@example.com');
+  await ok('POST', `/v1/admin/members/${m1.id}/block`, { on: true }, admin); await fail(401, null, 'GET', '/v1/me', null, u1); await fail(403, 'hata.engelli', 'POST', '/v1/auth/login', { email: 'hoca@example.com', password: 'gizli-sifre-1' });
+  await ok('POST', `/v1/admin/members/${m1.id}/block`, { on: false }, admin); u1 = (await ok('POST', '/v1/auth/login', { email: 'hoca@example.com', password: 'gizli-sifre-1', ...dev('d1') })).token; await fail(403, 'hata.yetki', 'POST', `/v1/admin/members/${me.id}/block`, { on: true }, admin); await fail(403, 'hata.yetki', 'DELETE', `/v1/admin/members/${me.id}`, null, admin);
+});
+test('cihaz sınırı: üçüncü cihaz girince en eski cihazın oturumu kapanır', async () => {
+  const t2 = (await ok('POST', '/v1/auth/login', { email: 'hoca@example.com', password: 'gizli-sifre-1', ...dev('d2') })).token; await ok('GET', '/v1/me', null, u1);
+  const t3 = (await ok('POST', '/v1/auth/login', { email: 'hoca@example.com', password: 'gizli-sifre-1', ...dev('d3') })).token; await fail(401, 'hata.baska_cihaz', 'GET', '/v1/me', null, u1); await ok('GET', '/v1/me', null, t2); await ok('GET', '/v1/me', null, t3); u1 = t3;
+});
+test('şifre sıfırlama: kod e-postayla gelir; yanlış kod olmaz; eski oturumlar kapanır; olmayan e-posta belli edilmez', async () => {
+  await ok('POST', '/v1/auth/forgot', { email: 'kimse@example.com' }); assert(!mails().some(m => m.kime === 'kimse@example.com')); await ok('POST', '/v1/auth/forgot', { email: 'hoca@example.com' }); const c = code('hoca@example.com');
+  await fail(400, 'hata.kod', 'POST', '/v1/auth/reset', { email: 'hoca@example.com', code: '111111', password: 'yeni-sifre-12' }); await fail(400, 'hata.sifre_kisa', 'POST', '/v1/auth/reset', { email: 'hoca@example.com', code: c, password: 'kisa' }); await ok('POST', '/v1/auth/reset', { email: 'hoca@example.com', code: c, password: 'yeni-sifre-12' });
+  await fail(400, 'hata.kod', 'POST', '/v1/auth/reset', { email: 'hoca@example.com', code: c, password: 'baska-sifre-12' }); await fail(401, 'hata.oturum', 'GET', '/v1/me', null, u1); await fail(401, 'hata.giris', 'POST', '/v1/auth/login', { email: 'hoca@example.com', password: 'gizli-sifre-1' });
+  u1 = (await ok('POST', '/v1/auth/login', { email: 'hoca@example.com', password: 'yeni-sifre-12', ...dev('d1') })).token; await ok('POST', '/v1/auth/logout', {}, u1); await fail(401, 'hata.oturum', 'GET', '/v1/me', null, u1); u1 = (await ok('POST', '/v1/auth/login', { email: 'hoca@example.com', password: 'yeni-sifre-12', ...dev('d1') })).token;
+});
+test('Google ile giriş: yeni hesap açar, var olan e-postaya bağlanır; e-posta doğrulanmış sayılır', async () => {
+  await fail(401, 'hata.google', 'POST', '/v1/auth/google', { idToken: 'gecersiz', ...dev('g1') }); let r = await ok('POST', '/v1/auth/google', { idToken: 'test:sub-1:yeni@example.com:Efe Şahin', ...dev('g1') }); assert.equal(r.user.email, 'yeni@example.com'); assert.equal(r.user.name, 'Efe Şahin'); assert.deepEqual(r.user.needs, ['profile', 'kvkk']);
+  r = await ok('POST', '/v1/auth/google', { idToken: 'test:sub-2:ikinci@example.com:Can', ...dev('g2') }); assert.equal(r.user.club, 'Deneme Gençlik', 'aynı e-postadaki hesaba bağlanır'); assert.equal((await ok('POST', '/v1/auth/google', { idToken: 'test:sub-2:degisti@example.com:Can', ...dev('g2') })).user.email, 'ikinci@example.com', 'Google kimliği hesabı bulur');
+});
+test('hesap silme: şifre ister; her şey silinir; aynı telefonda yeni hesap yine deneme alamaz', async () => {
+  await fail(403, 'hata.sifre_yanlis', 'DELETE', '/v1/me', { password: 'yanlis' }, u1); await ok('DELETE', '/v1/me', { password: 'yeni-sifre-12' }, u1); await fail(401, 'hata.oturum', 'GET', '/v1/me', null, u1); await fail(401, 'hata.giris', 'POST', '/v1/auth/login', { email: 'hoca@example.com', password: 'yeni-sifre-12' });
+  assert(!(await ok('GET', '/v1/admin/members', null, admin)).members.some(m => m.email === 'hoca@example.com')); const r = await ok('POST', '/v1/auth/register', { email: 'hoca@example.com', password: 'yeniden-sifre-1', ...dev('d1') }); await ok('POST', '/v1/auth/verify', { code: code('hoca@example.com') }, r.token); await ok('PUT', '/v1/me', { name: 'Ali Kaya', club: 'Örnek Spor', city: 'İzmir', kvkk: true }, r.token);
+  assert.equal((await ok('POST', '/v1/apps/btt/start', {}, r.token)).trialDenied, 'device');
+});
+test('hız sınırı ve tarayıcı izinleri: çok yanlış giriş bekletir; izinli kaynak dışındakine başlık verilmez', async () => {
+  let last; for (let i = 0; i < 11; i++) last = await call('POST', '/v1/auth/login', { email: 'kaba@example.com', password: 'yanlis-sifre-' + i }); assert.equal(last.s, 429); assert.equal(last.j.hata.kod, 'hata.cok_deneme');
+  let r = await call('GET', '/v1/durum', null, null, { Origin: 'https://localhost' }); assert.equal(r.h.get('access-control-allow-origin'), 'https://localhost'); r = await call('GET', '/v1/durum', null, null, { Origin: 'https://kotu.example' }); assert.equal(r.h.get('access-control-allow-origin'), null); r = await call('OPTIONS', '/v1/me', null, null, { Origin: 'https://localhost' }); assert.equal(r.s, 204);
+  r = await fetch(API + '/v1/auth/login', { method: 'POST', body: '{bozuk' }); assert.equal(r.status, 400);
+});
+(async () => { let p = 0; for (const [n, f] of T) { try { await f(); p++; console.log('PASS ', n); } catch (e) { console.log('FAIL ', n, '\n      ', String(e.message).split('\n')[0].slice(0, 400), (String(e.stack).match(/sunucu\.test\.cjs:\d+:\d+/) || [''])[0]); break; } } console.log(`\nToplam: ${T.length}  Geçti: ${p}`); process.exit(p === T.length ? 0 : 1); })();

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>WebFabrik API kurulumu</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:520px;margin:40px auto;padding:0 16px;color:#353A40}
+h1{font-size:22px}label{display:block;font-weight:600;margin:16px 0 6px}
+input{width:100%;box-sizing:border-box;min-height:48px;border:1px solid #c9d0d6;border-radius:10px;padding:0 12px;font:inherit}
+button{min-height:48px;margin-top:14px;padding:0 20px;border:0;border-radius:10px;background:#353A40;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+pre{background:#F4F6F7;border-radius:10px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ok{color:#007F77;font-weight:700}.er{color:#B3261E;font-weight:700}
+</style>
+</head>
+<body>
+<h1>WebFabrik API kurulumu</h1>
+<p>Bu sayfa veritabanı tablolarını oluşturur ya da günceller. Var olan kayıtlara dokunmaz; güncellemelerden sonra yeniden çalıştırılabilir.</p>
+<p id="durum">Sunucu durumu okunuyor…</p>
+<form id="f">
+<label for="a">Kurulum anahtarı (config.php içindeki <code>kurulum_anahtari</code>)</label>
+<input id="a" type="password" autocomplete="off" required>
+<button type="submit">Tabloları kur</button>
+</form>
+<pre id="sonuc" hidden></pre>
+<script>
+var d = document.getElementById('durum'), s = document.getElementById('sonuc');
+function durum() {
+  fetch('v1/durum').then(function (r) { return r.json(); }).then(function (j) {
+    if (j.ok) { d.className = j.kurulu ? 'ok' : ''; d.textContent = j.kurulu ? 'Sunucu çalışıyor ve tablolar kurulu (sürüm ' + j.surum + ').' : 'Sunucu çalışıyor; tablolar henüz kurulmamış.'; }
+    else { d.className = 'er'; d.textContent = j.hata.mesaj + ' Ayar dosyasını (webfabrik-ayar/config.php) kontrol et.'; }
+  }).catch(function () { d.className = 'er'; d.textContent = 'Sunucuya ulaşılamadı. Dosyaların public_html/api içinde olduğundan emin ol.'; });
+}
+document.getElementById('f').onsubmit = function (e) {
+  e.preventDefault();
+  fetch('v1/kurulum', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ anahtar: document.getElementById('a').value }) })
+    .then(function (r) { return r.json(); })
+    .then(function (j) { s.hidden = false; s.className = j.ok ? 'ok' : 'er'; s.textContent = j.ok ? 'Kurulum tamam. Tablo sürümü: ' + j.surum : j.hata.mesaj; durum(); })
+    .catch(function () { s.hidden = false; s.className = 'er'; s.textContent = 'İstek gönderilemedi.'; });
+};
+durum();
+</script>
+</body>
+</html>

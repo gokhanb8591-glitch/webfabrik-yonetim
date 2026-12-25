@@ -1,0 +1,289 @@
+<?php
+/* WebFabrik API çekirdeği: ayar, veritabanı, yanıt, oturum, hız sınırı, e-posta ve tablo kurulumu. */
+declare(strict_types=1);
+
+const WF_SURUM = 1;            // tablo sürümü
+const KOD_DAKIKA = 15;
+const PLANLAR = ['w' => 7, 'm' => 30, 'q' => 91, 'h' => 182, 'y' => 365];
+
+final class Hata extends Exception
+{
+    public function __construct(public string $kod, public int $durum = 400, public array $deger = [])
+    {
+        parent::__construct($kod);
+    }
+}
+
+final class Wf
+{
+    public static array $ayar = [];
+    public static ?PDO $pdo = null;
+    public static array $metin = [];
+    public static ?array $uye = null;      // giriş yapmış üye
+    public static ?array $oturum = null;
+
+    public static function metin(string $k, ...$a): string
+    {
+        $s = self::$metin[$k] ?? $k;
+        foreach ($a as $i => $v) $s = str_replace('{' . $i . '}', (string) $v, $s);
+        return $s;
+    }
+
+    public static function db(): PDO
+    {
+        if (!self::$pdo) {
+            $d = self::$ayar['db'];
+            self::$pdo = new PDO(
+                $d['dsn'] ?? ('mysql:host=' . $d['host'] . ';dbname=' . $d['name'] . ';charset=utf8mb4'),
+                $d['user'], $d['pass'],
+                [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]
+            );
+            self::$pdo->exec("SET time_zone = '+00:00'");
+        }
+        return self::$pdo;
+    }
+
+    /** Hazır sorgu: Wf::q('SELECT … WHERE id = ?', [$id])->fetch() */
+    public static function q(string $sql, array $p = []): PDOStatement
+    {
+        $s = self::db()->prepare($sql);
+        $s->execute($p);
+        return $s;
+    }
+}
+
+// ---------- Zaman ----------
+function simdi(): string { return gmdate('Y-m-d H:i:s'); }
+function sonra(int $saniye, ?string $baz = null): string { return gmdate('Y-m-d H:i:s', ($baz ? strtotime($baz . ' UTC') : time()) + $saniye); }
+/** Veritabanı zamanını (UTC) milisaniyeye çevirir; boşsa null. */
+function ms(?string $t): ?int { return $t ? strtotime($t . ' UTC') * 1000 : null; }
+function gelecekte(?string $t): bool { return $t !== null && strtotime($t . ' UTC') > time(); }
+
+// ---------- İstek ve yanıt ----------
+function govde(): array
+{
+    static $g = null;
+    if ($g !== null) return $g;
+    $ham = file_get_contents('php://input', false, null, 0, 262144);
+    if ($ham === '' || $ham === false) return $g = [];
+    $g = json_decode($ham, true);
+    if (!is_array($g)) throw new Hata('hata.govde');
+    return $g;
+}
+/** Gövdeden metin alan okur: kırpar, uzunluğu sınırlar. */
+function alan(string $ad, int $en = 200): string
+{
+    $v = govde()[$ad] ?? '';
+    if (!is_string($v) && !is_numeric($v)) return '';
+    return mb_substr(trim((string) $v), 0, $en);
+}
+function yanit(array $veri = [], int $durum = 200): never
+{
+    http_response_code($durum);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode(['ok' => true] + $veri, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+function hata_yanit(Hata $h): never
+{
+    http_response_code($h->durum);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode(['ok' => false, 'hata' => ['kod' => $h->kod, 'mesaj' => Wf::metin($h->kod, ...$h->deger)]], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+function ip(): string { return substr((string) ($_SERVER['REMOTE_ADDR'] ?? '0'), 0, 45); }
+
+// ---------- Hız sınırı ----------
+/** Aynı anahtarla $dakika içinde en çok $en deneme. Aşılırsa hata verir. */
+function hiz(string $anahtar, int $en, int $dakika = 15): void
+{
+    $k = substr(hash('sha256', $anahtar), 0, 40);
+    Wf::q('DELETE FROM rate_limits WHERE at < ?', [sonra(-86400)]);
+    $n = (int) Wf::q('SELECT COUNT(*) FROM rate_limits WHERE k = ? AND at > ?', [$k, sonra(-60 * $dakika)])->fetchColumn();
+    if ($n >= $en) throw new Hata('hata.cok_deneme', 429);
+    Wf::q('INSERT INTO rate_limits (k, at) VALUES (?, ?)', [$k, simdi()]);
+}
+
+// ---------- E-posta ----------
+function posta(string $kime, string $konu, string $govde): void
+{
+    $p = Wf::$ayar['posta'] ?? [];
+    if (($p['surucu'] ?? 'mail') === 'dosya') {      // yalnız testte: e-postalar klasöre yazılır
+        file_put_contents(rtrim($p['klasor'], '/') . '/' . microtime(true) . '-' . bin2hex(random_bytes(3)) . '.json', json_encode(['kime' => $kime, 'konu' => $konu, 'govde' => $govde], JSON_UNESCAPED_UNICODE));
+        return;
+    }
+    $gonderen = $p['gonderen'] ?? ('bilgi@' . ($_SERVER['SERVER_NAME'] ?? 'localhost'));
+    $ad = '=?UTF-8?B?' . base64_encode($p['ad'] ?? 'WebFabrik') . '?=';
+    $bas = "From: $ad <$gonderen>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit";
+    @mail($kime, '=?UTF-8?B?' . base64_encode($konu) . '?=', $govde, $bas, '-f' . $gonderen);
+}
+function yoneticilere(string $konu, string $govde): void
+{
+    foreach (Wf::$ayar['yoneticiler'] ?? [] as $e) posta($e, $konu, $govde);
+}
+
+// ---------- Kodlar (e-posta doğrulama, şifre sıfırlama) ----------
+function kod_ozet(string $kod, int $uyeId, string $tur): string { return hash_hmac('sha256', $tur . ':' . $uyeId . ':' . $kod, Wf::$ayar['gizli_anahtar']); }
+function kod_gonder(array $uye, string $tur): void
+{
+    $kod = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    Wf::q('DELETE FROM codes WHERE user_id = ? AND kind = ?', [$uye['id'], $tur]);
+    Wf::q('INSERT INTO codes (user_id, kind, code_hash, expires, tries) VALUES (?, ?, ?, ?, 0)', [$uye['id'], $tur, kod_ozet($kod, (int) $uye['id'], $tur), sonra(60 * KOD_DAKIKA)]);
+    $m = $tur === 'verify' ? 'dogrula' : 'sifre';
+    posta($uye['email'], Wf::metin("posta.$m.konu", $kod), Wf::metin("posta.$m.govde", $kod));
+}
+/** Kod doğruysa siler ve true döner. 5 yanlış denemeden sonra kod geçersiz olur. */
+function kod_dogru(int $uyeId, string $tur, string $kod): bool
+{
+    $r = Wf::q('SELECT * FROM codes WHERE user_id = ? AND kind = ?', [$uyeId, $tur])->fetch();
+    if (!$r || !gelecekte($r['expires']) || $r['tries'] >= 5) return false;
+    if (!hash_equals($r['code_hash'], kod_ozet(preg_replace('/\D/', '', $kod), $uyeId, $tur))) {
+        Wf::q('UPDATE codes SET tries = tries + 1 WHERE id = ?', [$r['id']]);
+        return false;
+    }
+    Wf::q('DELETE FROM codes WHERE id = ?', [$r['id']]);
+    return true;
+}
+
+// ---------- Oturum ----------
+function belirtec(): ?string
+{
+    $h = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if (preg_match('/^Bearer\s+([a-f0-9]{64})$/i', $h, $m)) return strtolower($m[1]);
+    $x = $_SERVER['HTTP_X_WF_TOKEN'] ?? '';
+    return preg_match('/^[a-f0-9]{64}$/i', $x) ? strtolower($x) : null;
+}
+/** Giriş yapmış üyeyi yükler; yoksa 401. */
+function giris_sart(): array
+{
+    if (Wf::$uye) return Wf::$uye;
+    $b = belirtec();
+    if (!$b) throw new Hata('hata.oturum', 401);
+    $o = Wf::q('SELECT * FROM sessions WHERE token_hash = ?', [hash('sha256', $b)])->fetch();
+    if (!$o) throw new Hata('hata.oturum', 401);
+    if ($o['revoked']) throw new Hata($o['reason'] === 'device' ? 'hata.baska_cihaz' : 'hata.oturum', 401);
+    $u = Wf::q('SELECT * FROM users WHERE id = ?', [$o['user_id']])->fetch();
+    if (!$u) throw new Hata('hata.oturum', 401);
+    if ($u['blocked']) throw new Hata('hata.engelli', 403);
+    if (strtotime($o['last_seen'] . ' UTC') < time() - 300) Wf::q('UPDATE sessions SET last_seen = ? WHERE id = ?', [simdi(), $o['id']]);
+    Wf::$oturum = $o;
+    return Wf::$uye = $u;
+}
+function yonetici_sart(): array
+{
+    $u = giris_sart();
+    if (!$u['is_admin']) throw new Hata('hata.yetki', 403);
+    return $u;
+}
+/** Yeni oturum açar. Uygulamanın cihaz sınırı aşılırsa en eski cihazın oturumları kapanır. */
+function oturum_ac(array $uye): string
+{
+    $c = govde()['device'] ?? [];
+    $cid = is_array($c) ? mb_substr(trim((string) ($c['id'] ?? '')), 0, 80) : '';
+    $cad = is_array($c) ? mb_substr(trim((string) ($c['name'] ?? '')), 0, 120) : '';
+    $uyg = alan('app', 40);
+    $b = bin2hex(random_bytes(32));
+    Wf::q('INSERT INTO sessions (user_id, token_hash, device_id, device_name, app, created, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)', [$uye['id'], hash('sha256', $b), $cid, $cad, $uyg, simdi(), simdi()]);
+    Wf::q('UPDATE users SET last_login = ? WHERE id = ?', [simdi(), $uye['id']]);
+    if ($uyg !== '' && $cid !== '') {
+        $a = Wf::q('SELECT max_devices FROM apps WHERE slug = ?', [$uyg])->fetch();
+        $sinir = $a ? (int) $a['max_devices'] : 0;
+        if ($sinir > 0) {
+            $cihazlar = Wf::q('SELECT device_id, MAX(id) AS son FROM sessions WHERE user_id = ? AND app = ? AND revoked IS NULL AND device_id <> ? GROUP BY device_id ORDER BY son DESC', [$uye['id'], $uyg, ''])->fetchAll();
+            foreach (array_slice($cihazlar, $sinir) as $eski) Wf::q("UPDATE sessions SET revoked = ?, reason = 'device' WHERE user_id = ? AND app = ? AND device_id = ? AND revoked IS NULL", [simdi(), $uye['id'], $uyg, $eski['device_id']]);
+        }
+    }
+    return $b;
+}
+/** Yönetici e-postasıyla doğrulanmış hesap yönetici olur. */
+function yonetici_guncelle(array &$uye): void
+{
+    $liste = array_map('mb_strtolower', Wf::$ayar['yoneticiler'] ?? []);
+    $ol = $uye['email_verified'] && in_array(mb_strtolower($uye['email']), $liste, true) ? 1 : 0;
+    if ((int) $uye['is_admin'] !== $ol) { Wf::q('UPDATE users SET is_admin = ? WHERE id = ?', [$ol, $uye['id']]); $uye['is_admin'] = $ol; }
+}
+function uye_gorunum(array $u): array
+{
+    $eksik = [];
+    if (!$u['email_verified']) $eksik[] = 'verify';
+    if (trim((string) $u['name']) === '' || trim((string) $u['club']) === '' || trim((string) $u['city']) === '') $eksik[] = 'profile';
+    if (!$u['kvkk_at']) $eksik[] = 'kvkk';
+    return ['id' => (int) $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'club' => $u['club'], 'city' => $u['city'], 'role' => $u['role'], 'phone' => $u['phone'],
+        'emailVerified' => (bool) $u['email_verified'], 'kvkk' => (bool) $u['kvkk_at'], 'isAdmin' => (bool) $u['is_admin'], 'blocked' => (bool) $u['blocked'], 'createdAt' => ms($u['created']), 'needs' => $eksik];
+}
+function hareket(string $tur, ?int $uyeId, ?int $uygId, string $metin = ''): void
+{
+    Wf::q('INSERT INTO events (at, kind, user_id, app_id, note) VALUES (?, ?, ?, ?, ?)', [simdi(), $tur, $uyeId, $uygId, mb_substr($metin, 0, 200)]);
+}
+
+// ---------- Erişim (deneme ve lisans) ----------
+/** blocked, licensed, trial, expired, none */
+function durum_hesapla(array $uye, ?array $e): string
+{
+    if ($uye['blocked']) return 'blocked';
+    if (!$e) return 'none';
+    if (gelecekte($e['lic_end'])) return 'licensed';
+    if (gelecekte($e['trial_end'])) return 'trial';
+    return $e['lic_end'] || $e['trial_end'] ? 'expired' : 'none';
+}
+function erisim(int $uyeId, int $uygId): ?array
+{
+    return Wf::q('SELECT * FROM access WHERE user_id = ? AND app_id = ?', [$uyeId, $uygId])->fetch() ?: null;
+}
+function erisim_gorunum(array $uye, array $uyg, ?array $e): array
+{
+    return ['app' => $uyg['slug'], 'state' => durum_hesapla($uye, $e), 'trialEnd' => ms($e['trial_end'] ?? null), 'licEnd' => ms($e['lic_end'] ?? null), 'plan' => $e['plan'] ?? null, 'source' => $e['source'] ?? null, 'serverTime' => time() * 1000];
+}
+function uygulama_gorunum(array $a, bool $tam = false): array
+{
+    $g = ['slug' => $a['slug'], 'name' => $a['name'], 'playUrl' => $a['play_url'], 'iosUrl' => $a['ios_url'], 'trialHours' => (int) $a['trial_hours'], 'prices' => json_decode($a['prices'] ?: '{}', true) ?: new stdClass(), 'minVersion' => (int) $a['min_version']];
+    if ($tam) $g += ['id' => (int) $a['id'], 'pkg' => $a['package'], 'maxDevices' => (int) $a['max_devices'], 'createdAt' => ms($a['created'])];
+    return $g;
+}
+
+// ---------- Kurulum: tablolar ----------
+function kurulu_surum(): int
+{
+    try { return (int) Wf::q('SELECT v FROM wf_meta LIMIT 1')->fetchColumn(); } catch (PDOException $e) { return 0; }
+}
+/** Tabloları oluşturur ya da günceller. Yeniden çalıştırılabilir; var olan veriye dokunmaz. */
+function kur(): int
+{
+    $db = Wf::db();
+    $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    $sql = [
+        "CREATE TABLE IF NOT EXISTS wf_meta (v INT NOT NULL) $t",
+        "CREATE TABLE IF NOT EXISTS users (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, email VARCHAR(190) NOT NULL, pass_hash VARCHAR(255) NULL, google_sub VARCHAR(64) NULL,
+            name VARCHAR(80) NOT NULL DEFAULT '', club VARCHAR(80) NOT NULL DEFAULT '', city VARCHAR(60) NOT NULL DEFAULT '', role VARCHAR(60) NOT NULL DEFAULT '', phone VARCHAR(30) NOT NULL DEFAULT '',
+            kvkk_at DATETIME NULL, email_verified DATETIME NULL, blocked TINYINT NOT NULL DEFAULT 0, is_admin TINYINT NOT NULL DEFAULT 0, created DATETIME NOT NULL, last_login DATETIME NULL,
+            UNIQUE KEY u_email (email), UNIQUE KEY u_google (google_sub)) $t",
+        "CREATE TABLE IF NOT EXISTS sessions (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, user_id BIGINT UNSIGNED NOT NULL, token_hash CHAR(64) NOT NULL, device_id VARCHAR(80) NOT NULL DEFAULT '', device_name VARCHAR(120) NOT NULL DEFAULT '',
+            app VARCHAR(40) NOT NULL DEFAULT '', created DATETIME NOT NULL, last_seen DATETIME NOT NULL, revoked DATETIME NULL, reason VARCHAR(20) NULL,
+            UNIQUE KEY u_token (token_hash), KEY k_user (user_id, app)) $t",
+        "CREATE TABLE IF NOT EXISTS codes (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, user_id BIGINT UNSIGNED NOT NULL, kind VARCHAR(10) NOT NULL, code_hash CHAR(64) NOT NULL, expires DATETIME NOT NULL, tries INT NOT NULL DEFAULT 0,
+            KEY k_user (user_id, kind)) $t",
+        "CREATE TABLE IF NOT EXISTS apps (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, slug VARCHAR(40) NOT NULL, name VARCHAR(80) NOT NULL, package VARCHAR(120) NOT NULL DEFAULT '', play_url VARCHAR(300) NOT NULL DEFAULT '', ios_url VARCHAR(300) NOT NULL DEFAULT '',
+            trial_hours INT NOT NULL DEFAULT 24, prices TEXT NULL, max_devices INT NOT NULL DEFAULT 2, min_version INT NOT NULL DEFAULT 0, created DATETIME NOT NULL,
+            UNIQUE KEY u_slug (slug)) $t",
+        "CREATE TABLE IF NOT EXISTS access (
+            user_id BIGINT UNSIGNED NOT NULL, app_id INT UNSIGNED NOT NULL, trial_end DATETIME NULL, lic_end DATETIME NULL, plan VARCHAR(10) NULL, source VARCHAR(20) NULL, updated DATETIME NOT NULL,
+            PRIMARY KEY (user_id, app_id), KEY k_lic (lic_end)) $t",
+        "CREATE TABLE IF NOT EXISTS trial_devices (
+            app_id INT UNSIGNED NOT NULL, device_id VARCHAR(80) NOT NULL, user_id BIGINT UNSIGNED NOT NULL, created DATETIME NOT NULL,
+            PRIMARY KEY (app_id, device_id)) $t",
+        "CREATE TABLE IF NOT EXISTS events (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, at DATETIME NOT NULL, kind VARCHAR(20) NOT NULL, user_id BIGINT UNSIGNED NULL, app_id INT UNSIGNED NULL, note VARCHAR(200) NOT NULL DEFAULT '',
+            KEY k_at (at)) $t",
+        "CREATE TABLE IF NOT EXISTS rate_limits (k CHAR(40) NOT NULL, at DATETIME NOT NULL, KEY k_k (k, at)) $t",
+    ];
+    foreach ($sql as $s) $db->exec($s);
+    if ((int) $db->query('SELECT COUNT(*) FROM wf_meta')->fetchColumn() === 0) $db->exec('INSERT INTO wf_meta (v) VALUES (' . WF_SURUM . ')');
+    else $db->exec('UPDATE wf_meta SET v = ' . WF_SURUM);
+    return WF_SURUM;
+}

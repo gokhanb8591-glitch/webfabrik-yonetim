@@ -1,0 +1,25 @@
+<?php
+/* WebFabrik API ayarları.
+ * Bu dosyayı config.php adıyla /home/KULLANICI/webfabrik-ayar/ klasörüne koy (public_html DIŞINDA).
+ * Şifreleri yalnız bu dosyaya yaz; depoya, e-postaya ya da sohbete yazma. */
+return [
+    // Merkez veritabanı (cPanel > MySQL Veritabanları)
+    'db' => [
+        'host' => 'localhost',
+        'name' => 'KULLANICI_webfabrik',
+        'user' => 'KULLANICI_wfapi',
+        'pass' => 'VERITABANI_SIFRESI',
+    ],
+    // En az 48 karakterlik rastgele bir metin. Bir kez yaz, sonra değiştirme (değişirse gönderilmiş kodlar geçersiz olur).
+    'gizli_anahtar' => 'BURAYA_UZUN_RASTGELE_BIR_METIN',
+    // Kurulum ve güncelleme (tabloları oluşturma) için tek kullanımlık anahtar. Kurulumdan sonra boş bırakabilirsin.
+    'kurulum_anahtari' => 'BURAYA_BASKA_BIR_RASTGELE_METIN',
+    // Yönetici e-postaları: bu adresle üye olup e-postasını doğrulayan hesap yönetici olur; bildirimler de buraya gelir.
+    'yoneticiler' => ['yonetici@ornek.com'],
+    // Gönderen adres bu hostingde açılmış bir e-posta hesabı olmalı (cPanel > E-posta Hesapları).
+    'posta' => ['gonderen' => 'bilgi@webfabrik.com.tr', 'ad' => 'WebFabrik'],
+    // Google ile giriş: Google Cloud'da oluşturulan OAuth istemci kimlikleri. Boşsa Google ile giriş kapalıdır.
+    'google_istemciler' => [],
+    // Tarayıcıdan (web sitesi) API'ye erişebilecek adresler. Telefon uygulamaları için https://localhost ve capacitor://localhost gerekir.
+    'izinli_kaynaklar' => ['https://webfabrik.com.tr', 'https://www.webfabrik.com.tr', 'https://localhost', 'capacitor://localhost'],
+];
