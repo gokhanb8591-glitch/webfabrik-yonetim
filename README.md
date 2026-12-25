@@ -2,13 +2,14 @@
 
 WebFabrik uygulamalarının üyelik ve lisans yönetimi. Yalnız yöneticinin telefonunda çalışır; mağazalarda yayınlanmaz.
 
-## Durum: yerel mod (0.1.0)
+## Durum: yerel mod (0.2.0)
 
 Veritabanı henüz bağlı değil. Uygulamalar, üyeler, deneme ve lisans kayıtları yalnız bu telefonda (tarayıcı deposunda) durur. Ekranlar ve işlemler gerçek sistemde olacağı gibidir; veritabanı bağlanınca `www/js/data.js` içindeki işlevler sunucuya bağlanacak, ekran kodu aynı kalacak.
 
 Şu an çalışanlar:
 
 - Uygulama ekleme: ad, paket adı, mağaza bağlantıları, ücretsiz deneme süresi, lisans fiyatları
+- Altyapı kaydı: hosting şirketi, alan adı, veritabanı adı, kullanıcı adı, şifresi ve serbest ek satırlar. Yalnız telefonda durur; Android bulut yedeğine girmez (`allowBackup=false`), sunucuya gönderilmez
 - Üye ekleme ve düzenleme: ad soyad, kulüp, şehir, görev, e-posta, telefon
 - Deneme başlatma; haftalık, aylık, 3 aylık, 6 aylık, yıllık ya da özel tarihli lisans açma ve uzatma; iptal; engelleme
 - Özet: sayılar, 7 gün içinde bitecek lisanslar, son hareketler
