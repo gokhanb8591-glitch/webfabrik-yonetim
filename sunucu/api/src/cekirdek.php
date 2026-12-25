@@ -268,7 +268,7 @@ function uye_gorunum(array $u): array
     if (trim((string) $u['name']) === '' || trim((string) $u['club']) === '' || trim((string) $u['city']) === '') $eksik[] = 'profile';
     if (!$u['kvkk_at']) $eksik[] = 'kvkk';
     return ['id' => (int) $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'club' => $u['club'], 'city' => $u['city'], 'role' => $u['role'], 'phone' => $u['phone'],
-        'emailVerified' => (bool) $u['email_verified'], 'kvkk' => (bool) $u['kvkk_at'], 'isAdmin' => (bool) $u['is_admin'], 'blocked' => (bool) $u['blocked'], 'createdAt' => ms($u['created']), 'needs' => $eksik];
+        'emailVerified' => (bool) $u['email_verified'], 'kvkk' => (bool) $u['kvkk_at'], 'isAdmin' => (bool) $u['is_admin'], 'hasPassword' => (bool) $u['pass_hash'], 'blocked' => (bool) $u['blocked'], 'createdAt' => ms($u['created']), 'needs' => $eksik];
 }
 function hareket(string $tur, ?int $uyeId, ?int $uygId, string $metin = ''): void
 {

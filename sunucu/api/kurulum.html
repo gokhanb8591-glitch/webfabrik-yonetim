@@ -47,9 +47,27 @@ pre{background:#F4F6F7;border-radius:10px;padding:12px;white-space:pre-wrap;over
 <label style="font-weight:400"><input id="eGevsek" type="checkbox" style="width:auto;min-height:0;margin-right:8px">Sertifika adı uyuşmasa da bağlan <small>(yalnız "sertifika" hatası alırsan işaretle)</small></label>
 <button type="submit">Kaydet ve deneme e-postası gönder</button>
 </form>
+<form id="btt" hidden>
+<h2>Bulut Taktik Tahtam yedekleri</h2>
+<p>Üyelerin tahtaları, seansları, kadrosu ve kulüp bilgisi ayrı bir veritabanında saklanır. cPanel'de yeni bir veritabanı ve kullanıcı oluştur, sonra bilgilerini buraya gir. Var olan kayıtlara dokunulmaz.</p>
+<label for="bSahip">Merkez veritabanının şifresi <small>(bu sayfayı senin kullandığını doğrulamak için)</small></label><input id="bSahip" type="password" autocomplete="off" required>
+<label for="bAd">Yeni veritabanının adı</label><input id="bAd" autocomplete="off" autocapitalize="none" required>
+<label for="bKul">Yeni veritabanının kullanıcı adı</label><input id="bKul" autocomplete="off" autocapitalize="none" required>
+<label for="bSifre">Yeni veritabanının şifresi</label><input id="bSifre" type="password" autocomplete="off" required>
+<button type="submit">Yedek veritabanını kur</button>
+</form>
+<form id="giris" hidden>
+<h2>Google ve Apple ile giriş</h2>
+<p>Uygulamadaki düğmeler buradaki bilgi girilince görünür. İkisi de gizli bilgi değildir. Google'ın "client secret" değerini ya da Apple'ın .p8 anahtarını buraya yazma; gerekmez. Boş bıraktığın alan değişmez, kapatmak için alana - yaz.</p>
+<label for="gSahip">Veritabanı şifresi <small>(bu sayfayı senin kullandığını doğrulamak için)</small></label><input id="gSahip" type="password" autocomplete="off" required>
+<label for="gGoogle">Google istemci kimliği <small>("Web application" türünde olan; .apps.googleusercontent.com ile biter)</small></label><input id="gGoogle" autocomplete="off" autocapitalize="none" spellcheck="false">
+<label for="gApple">Apple Services ID <small>(örn. tr.com.webfabrik.giris)</small></label><input id="gApple" autocomplete="off" autocapitalize="none" spellcheck="false">
+<p>Apple'a yazılacak dönüş adresi (Return URL):<br><code id="gDonus"></code></p>
+<button type="submit">Kaydet</button>
+</form>
 <pre id="sonuc" hidden></pre>
 <script>
-var ep = document.getElementById('eposta'), d = document.getElementById('durum'), s = document.getElementById('sonuc'), ilk = document.getElementById('ilk'), gun = document.getElementById('guncelle');
+var gi = document.getElementById('giris'), bt = document.getElementById('btt'), ep = document.getElementById('eposta'), d = document.getElementById('durum'), s = document.getElementById('sonuc'), ilk = document.getElementById('ilk'), gun = document.getElementById('guncelle');
 function yaz(ok, t) { s.hidden = false; s.className = ok ? 'ok' : 'er'; s.textContent = t; }
 function gonder(yol, veri, form, basari) {
   var b = form.querySelector('button'); b.disabled = true;
@@ -61,7 +79,7 @@ function gonder(yol, veri, form, basari) {
 function durum() {
   fetch('v1/durum').then(function (r) { return r.json(); }).then(function (j) {
     if (!j.ok) { d.className = 'er'; d.textContent = j.hata.mesaj; return; }
-    ilk.hidden = j.ayar; gun.hidden = !j.ayar || j.kurulu; ep.hidden = !j.ayar;
+    ilk.hidden = j.ayar; gun.hidden = !j.ayar || j.kurulu; ep.hidden = !j.ayar; bt.hidden = gi.hidden = !j.kurulu;
     d.className = j.kurulu ? 'ok' : '';
     d.textContent = !j.ayar ? 'Sunucu çalışıyor; henüz kurulmamış.' : j.kurulu ? 'Kurulum tamam: sunucu çalışıyor ve tablolar güncel (sürüm ' + j.surum + ').' : 'Sunucu çalışıyor; tablolar güncel değil.';
   }).catch(function () { d.className = 'er'; d.textContent = 'Sunucuya ulaşılamadı. Dosyaların public_html/api içinde olduğundan ve .htaccess dosyasının yüklendiğinden emin ol.'; });
@@ -75,7 +93,7 @@ ilk.onsubmit = function (e) {
 gun.onsubmit = function (e) { e.preventDefault(); gonder('v1/kurulum', { anahtar: document.getElementById('a').value }, gun, function (j) { return 'Tablolar güncellendi. Sürüm: ' + j.surum; }); };
 function taniYaz(t) {
   return 'PHP: ' + t.php + '\nPHP mail(): ' + (t.mail ? 'açık' : 'KAPALI') + '\nTLS (openssl): ' + (t.openssl ? 'var' : 'YOK') + '\nTablolar: ' + (t.kurulu ? 'güncel' : 'güncel değil') + '\nGönderen: ' + t.gonderen + '\nYönetici: ' + t.yoneticiler.join(', ') +
-    '\nSMTP: ' + (t.smtp ? t.smtp.host + ':' + t.smtp.port + ' (' + t.smtp.user + ')' : 'ayarlı değil (PHP mail() kullanılıyor)') + '\n\nSon hatalar:\n' + (t.gunluk.length ? t.gunluk.join('\n') : '(kayıt yok)');
+    '\nSMTP: ' + (t.smtp ? t.smtp.host + ':' + t.smtp.port + ' (' + t.smtp.user + ')' : 'ayarlı değil (PHP mail() kullanılıyor)') + '\nBulut Taktik Tahtam yedekleri: ' + (t.btt || 'kurulmadı') + '\nGoogle ile giriş: ' + (t.giris.google || 'kapalı') + '\nApple ile giriş: ' + (t.giris.apple || 'kapalı') + '\n\nSon hatalar:\n' + (t.gunluk.length ? t.gunluk.join('\n') : '(kayıt yok)');
 }
 function tanidanDoldur(t) { if (!document.getElementById('eGon').value) document.getElementById('eGon').value = t.gonderen; if (t.smtp && !document.getElementById('eHost').value) { document.getElementById('eHost').value = t.smtp.host; document.getElementById('ePort').value = t.smtp.port; document.getElementById('eKul').value = t.smtp.user; } }
 document.getElementById('taniB').onclick = function () { gonder('v1/kurulum/tani', { dbPass: document.getElementById('sahip').value }, ep, function (j) { tanidanDoldur(j.tani); return taniYaz(j.tani); }); };
@@ -83,6 +101,17 @@ ep.onsubmit = function (e) {
   e.preventDefault();
   gonder('v1/kurulum/posta', { dbPass: document.getElementById('sahip').value, sender: document.getElementById('eGon').value, smtpHost: document.getElementById('eHost').value, smtpPort: +document.getElementById('ePort').value || 465, smtpUser: document.getElementById('eKul').value, smtpPass: document.getElementById('eSifre').value, looseName: document.getElementById('eGevsek').checked },
     ep, function (j) { document.getElementById('eSifre').value = ''; return (j.sent ? 'Ayar kaydedildi ve deneme e-postası gönderildi: ' + j.to + '\nGelen kutuna (ve spam klasörüne) bak.' : 'Ayar kaydedildi ama deneme e-postası GÖNDERİLEMEDİ.\nNeden: ' + j.error) + '\n\n' + taniYaz(j.tani); });
+};
+bt.onsubmit = function (e) {
+  e.preventDefault();
+  gonder('v1/kurulum/btt', { dbPass: document.getElementById('bSahip').value, bttName: document.getElementById('bAd').value.trim(), bttUser: document.getElementById('bKul').value.trim(), bttPass: document.getElementById('bSifre').value },
+    bt, function (j) { document.getElementById('bSifre').value = ''; return 'Yedek veritabanı hazır: ' + j.name + '\nUygulamada hesaba yedekleme artık açılabilir.'; });
+};
+document.getElementById('gDonus').textContent = 'https://' + location.host.replace(/^www\./, '') + '/api/v1/auth/apple/return';
+gi.onsubmit = function (e) {
+  e.preventDefault();
+  gonder('v1/kurulum/giris', { dbPass: document.getElementById('gSahip').value, googleClient: document.getElementById('gGoogle').value.trim(), appleService: document.getElementById('gApple').value.trim() },
+    gi, function (j) { return 'Kaydedildi.\nGoogle ile giriş: ' + (j.google ? 'açık' : 'kapalı') + '\nApple ile giriş: ' + (j.apple ? 'açık' : 'kapalı') + (j.unreachable.length ? '\n\nDİKKAT: sunucu şu adrese ulaşamadı, bu düğme çalışmayabilir: ' + j.unreachable.join(', ') : ''); });
 };
 durum();
 </script>
