@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/src/cekirdek.php';
 require __DIR__ . '/src/uclar.php';
+require __DIR__ . '/src/giris.php';
 require __DIR__ . '/src/btt.php';
 require __DIR__ . '/src/site.php';
 
@@ -38,7 +39,7 @@ function tani(): array
     $p = Wf::$ayar['posta'] ?? []; $g = Wf::$gunluk;
     $satirlar = $g && is_file($g) ? array_slice(file($g, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [], -15) : [];
     return ['php' => PHP_VERSION, 'mail' => function_exists('mail'), 'openssl' => extension_loaded('openssl'), 'gonderen' => $p['gonderen'] ?? '', 'yoneticiler' => Wf::$ayar['yoneticiler'] ?? [],
-        'smtp' => empty($p['smtp']['host']) ? null : ['host' => $p['smtp']['host'], 'port' => (int) ($p['smtp']['port'] ?? 465), 'user' => $p['smtp']['user'] ?? ''], 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'btt' => Wf::$ayar['btt_db']['name'] ?? null, 'gunluk' => $satirlar];
+        'smtp' => empty($p['smtp']['host']) ? null : ['host' => $p['smtp']['host'], 'port' => (int) ($p['smtp']['port'] ?? 465), 'user' => $p['smtp']['user'] ?? ''], 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'btt' => Wf::$ayar['btt_db']['name'] ?? null, 'giris' => ['google' => Wf::$ayar['google_istemciler'][0] ?? '', 'apple' => Wf::$ayar['apple']['servis'] ?? ''], 'gunluk' => $satirlar];
 }
 /** E-posta ayarını yazar ve yöneticiye deneme e-postası gönderir. smtpHost boşsa PHP mail() kullanılır. Şifre boş bırakılırsa eskisi kalır. */
 function posta_ayarla(string $yol): never
@@ -122,6 +123,7 @@ if ($yol === '/v1/durum' && $yontem === 'GET') { site_gecici_kaldir(); yanit(['s
 if ($yol === '/v1/kurulum/tani' && $yontem === 'POST') { kurulum_sahibi(); yanit(['tani' => tani()]); }
 if ($yol === '/v1/kurulum/posta' && $yontem === 'POST') posta_ayarla($ayarYolu);
 if ($yol === '/v1/kurulum/btt' && $yontem === 'POST') btt_ayarla($ayarYolu);
+if ($yol === '/v1/kurulum/giris' && $yontem === 'POST') giris_ayarla($ayarYolu);
 if ($yol === '/v1/kurulum' && $yontem === 'POST') {
     $a = (string) (Wf::$ayar['kurulum_anahtari'] ?? '');
     if (strlen($a) < 16 || str_starts_with($a, 'BURAYA') || !hash_equals($a, (string) (govde()['anahtar'] ?? ''))) throw new Hata('hata.kurulum_anahtari', 403);
@@ -131,7 +133,13 @@ if ($yol === '/v1/kurulum' && $yontem === 'POST') {
 $rotalar = [
     ['POST', '#^/v1/auth/register$#', 'uc_kayit'],
     ['POST', '#^/v1/auth/login$#', 'uc_giris'],
+    // Google ve Apple ile giriş (src/giris.php)
+    ['GET', '#^/v1/auth/options$#', 'uc_giris_secenekleri'],
+    ['POST', '#^/v1/auth/google/start$#', 'uc_google_basla'],
     ['POST', '#^/v1/auth/google$#', 'uc_google'],
+    ['POST', '#^/v1/auth/apple/start$#', 'uc_apple_basla'],
+    ['POST', '#^/v1/auth/apple/return$#', 'uc_apple_donus'],
+    ['POST', '#^/v1/auth/apple$#', 'uc_apple'],
     ['POST', '#^/v1/auth/verify$#', 'uc_dogrula'],
     ['POST', '#^/v1/auth/verify/resend$#', 'uc_dogrula_yeniden'],
     ['POST', '#^/v1/auth/forgot$#', 'uc_unuttum'],

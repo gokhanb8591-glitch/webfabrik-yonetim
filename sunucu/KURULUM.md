@@ -31,6 +31,28 @@ cPanel yedeğine yeni veritabanını da ekle.
 
 Yüklenen görseller `public_html/medya/` klasöründe durur; dosya yedeğine ekle.
 
+## Google ve Apple ile giriş
+
+Kod: `src/giris.php`. Gizli anahtar tutulmaz; kimlik belirtecinin imzası Google'ın ve Apple'ın herkese açık anahtarlarıyla denetlenir. Sunucunun `www.googleapis.com` ve `appleid.apple.com` adreslerine çıkabilmesi ve PHP'de `openssl` ile `curl` gerekir. Tablolar ilk kullanımda kendiliğinden kurulur.
+
+Google (Google Cloud > Google Auth Platform):
+
+1. Branding: uygulama adı, destek e-postası. Audience: External, sonra **Publish app**.
+2. Clients > Create client > **Android**: paket adı `com.buluttaktik.tahtam` ve APK'yı imzalayan sertifikanın SHA-1 değeri (`keytool -printcert -jarfile uygulama.apk`). Play Store'dan dağıtılırsa Play App Signing sertifikası için ikinci bir Android istemcisi gerekir.
+3. Clients > Create client > **Web application**: yönlendirme adresi boş kalabilir. Bu istemcinin kimliği kurulum sayfasına yazılır.
+
+Apple (Certificates, Identifiers & Profiles):
+
+1. App ID: **Sign in with Apple** açık, "primary App ID".
+2. Services ID: **Sign in with Apple** > Configure; alan adı `webfabrik.com.tr`, dönüş adresi `https://webfabrik.com.tr/api/v1/auth/apple/return`.
+3. Services > Sign in with Apple for Email Communication: `webfabrik.com.tr` ve gönderen adres. E-postasını gizleyen üyelere giden e-postalar bu olmadan ulaşmaz.
+
+Sonra `https://ALANADI/api/kurulum.html` > **Google ve Apple ile giriş** formuna iki kimlik yazılır. Boş olan taraf kapalı kalır ve uygulamada düğmesi görünmez. Panelde uygulamanın paket adı yazılı olmalıdır; Apple dönüşü onu kullanır.
+
+- Aynı e-postadaki üyeliğe bağlanır. O üyelik doğrulanmamışsa eski şifresi ve oturumları geçersiz olur.
+- Apple'da "E-postamı gizle" seçen kişi gerçek adresiyle eşleştirilemez, ayrı hesap açılır.
+- Hesap silinince Apple tarafındaki izin iptal edilmez (bunun için özel anahtar gerekir). App Store'a iOS uygulaması konacaksa eklenmelidir.
+
 ## Güvenlik notları
 
 - Şifreler yalnız `config.php` içinde durur; bu dosya web'den erişilemeyen klasördedir.
@@ -43,3 +65,4 @@ Yüklenen görseller `public_html/medya/` klasöründe durur; dosya yedeğine ek
 
 `tests/sunucu.test.cjs` dosyasının başındaki komutlarla, boş bir veritabanına karşı çalışır.
 `tests/btt.test.cjs` yedek uçlarını aynı sunucuda sınar.
+Google ve Apple girişini `tests/sahte-kimlik.cjs` taklit eder; test ayarında `google_anahtar_adresi` ve `apple_anahtar_adresi` `http://127.0.0.1:2527/` olmalıdır. Bu iki ayar canlı sunucuya yazılmaz.

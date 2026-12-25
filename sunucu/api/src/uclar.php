@@ -41,37 +41,6 @@ function uc_giris(): never
     if ($u['blocked']) throw new Hata('hata.engelli', 403);
     giris_yaniti($u);
 }
-/** Google kimlik belirtecini Google'a doğrulatır; dönen: [sub, email, name]. */
-function google_dogrula(string $jeton): array
-{
-    $ist = Wf::$ayar['google_istemciler'] ?? [];
-    if (!$ist) throw new Hata('hata.google_kapali', 503);
-    if (!empty(Wf::$ayar['test_google']) && str_starts_with($jeton, 'test:')) {   // yalnız test ayarında
-        [, $sub, $email, $name] = explode(':', $jeton, 4) + [3 => ''];
-        return [$sub, $email, $name];
-    }
-    $c = curl_init('https://oauth2.googleapis.com/tokeninfo?id_token=' . rawurlencode($jeton));
-    curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_SSL_VERIFYPEER => true]);
-    $r = curl_exec($c); $kod = curl_getinfo($c, CURLINFO_HTTP_CODE); curl_close($c);
-    $d = $r && $kod === 200 ? json_decode($r, true) : null;
-    if (!is_array($d) || !in_array($d['aud'] ?? '', $ist, true) || !in_array($d['iss'] ?? '', ['accounts.google.com', 'https://accounts.google.com'], true) || (int) ($d['exp'] ?? 0) < time() || ($d['email_verified'] ?? '') !== 'true' || empty($d['sub']) || empty($d['email'])) throw new Hata('hata.google', 401);
-    return [(string) $d['sub'], mb_strtolower((string) $d['email']), (string) ($d['name'] ?? '')];
-}
-function uc_google(): never
-{
-    hiz('google:' . ip(), 30);
-    [$sub, $e, $ad] = google_dogrula(alan('idToken', 4000));
-    $u = Wf::q('SELECT * FROM users WHERE google_sub = ?', [$sub])->fetch();
-    if (!$u) {
-        $u = Wf::q('SELECT * FROM users WHERE email = ?', [$e])->fetch();
-        if ($u) Wf::q('UPDATE users SET google_sub = ?, email_verified = COALESCE(email_verified, ?) WHERE id = ?', [$sub, simdi(), $u['id']]);
-        else { Wf::q('INSERT INTO users (email, google_sub, name, email_verified, created) VALUES (?, ?, ?, ?, ?)', [$e, $sub, mb_substr($ad, 0, 80), simdi(), simdi()]); $yeni = true; }
-        $u = Wf::q('SELECT * FROM users WHERE email = ?', [$e])->fetch();
-        if (!empty($yeni)) hareket('signup', (int) $u['id'], null);
-    }
-    if ($u['blocked']) throw new Hata('hata.engelli', 403);
-    giris_yaniti($u);
-}
 function uc_dogrula(): never
 {
     $u = giris_sart();
@@ -133,7 +102,7 @@ function uc_ben_guncelle(): never
     Wf::q('UPDATE users SET name = ?, club = ?, city = ?, role = ?, phone = ?, kvkk_at = COALESCE(kvkk_at, ?) WHERE id = ?', [$ad, $kulup, $sehir, alan('role', 60), preg_replace('/[^0-9+ ()-]/', '', alan('phone', 30)), simdi(), $u['id']]);
     yanit(['user' => uye_gorunum(Wf::q('SELECT * FROM users WHERE id = ?', [$u['id']])->fetch())]);
 }
-/** Üye kendi hesabını ve bütün verisini siler. Şifreli hesapta şifre istenir. */
+/** Üye kendi hesabını ve bütün verisini siler. Şifreli hesapta şifre istenir; yalnız Google ya da Apple ile girilen hesapta uygulama ayrıca onay alır. */
 function uc_ben_sil(): never
 {
     $u = giris_sart();
@@ -145,7 +114,8 @@ function uye_sil(int $id): void
 {
     // Önce uygulama verisi: silinemezse hata döner ve hesap kalır; böylece "silindi" denip sunucuda veri bırakılmaz.
     if (Btt::var()) btt_sil($id);
-    foreach (['sessions', 'codes', 'access'] as $t) Wf::q("DELETE FROM $t WHERE user_id = ?", [$id]);
+    giris_kur();
+    foreach (['sessions', 'codes', 'access', 'apple_logins'] as $t) Wf::q("DELETE FROM $t WHERE user_id = ?", [$id]);
     Wf::q('UPDATE events SET user_id = NULL WHERE user_id = ?', [$id]);
     Wf::q('DELETE FROM users WHERE id = ?', [$id]);
     hareket('delete', null, null);
