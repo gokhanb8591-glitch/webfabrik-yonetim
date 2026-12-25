@@ -1,0 +1,1 @@
+<section class="blok ilk"><div class="ic"><div class="bas"><h1><?= e($c['anasayfa']['cozum_baslik']) ?></h1><p><?= e($c['anasayfa']['cozum_alt']) ?></p></div><?php require __DIR__ . '/../cozum-listesi.php' ?></div></section>
