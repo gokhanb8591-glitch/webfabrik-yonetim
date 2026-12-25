@@ -1,11 +1,12 @@
-/* WebFabrik Yönetim verisi. Şimdilik yalnız bu telefonda durur (yerel mod); veritabanı açılınca aynı işlevler sunucuya bağlanacak.
- * Kayıtlar şifreli saklanır ve uygulama PIN ile açılır.
- * Kayıtlar: apps (uygulamalar), members (üyeler), access (üye + uygulama: deneme ve lisans), log (hareketler), prefs (bildirim tercihleri). */
+/* WebFabrik Yönetim verisi. Uygulamalar, üyeler, deneme ve lisanslar WebFabrik sunucusunda durur (webfabrik.com.tr/api); bu dosya onları çeker,
+ * telefonda şifreli bir kopyasını tutar ve değişiklikleri sunucuya yazar. Altyapı bilgileri (hosting, veritabanı şifreleri) sunucuya gönderilmez:
+ * yalnız bu telefonda, şifreli durur. Uygulama PIN ile açılır.
+ * Kayıtlar: apps, members, access (üye + uygulama: deneme ve lisans), log (hareketler), infra (uygulama kimliği -> altyapı), token + user (oturum). */
 (function (root) {
   'use strict';
   const KEY = 'wf_yonetim_v2', HOUR = 36e5, DAY = 864e5;
   const PLANS = [['w', tr("haftalik"), 7], ['m', tr("aylik"), 30], ['q', tr("3_aylik"), 91], ['h', tr("6_aylik"), 182], ['y', tr("yillik"), 365]];
-  const blank = () => ({ apps: [], members: [], access: [], log: [], prefs: { signup: true, purchase: true, cancel: true, expiring: true }, demo: false });
+  const blank = () => ({ apps: [], members: [], access: [], log: [], prefs: { signup: true, purchase: true, cancel: true, expiring: true }, infra: {}, token: null, user: null, syncAt: 0 });
   // Kayıtlar telefonda şifreli durur: PIN'den türetilen anahtarla (PBKDF2 + AES-GCM). PIN hiçbir yere yazılmaz; unutulursa kayıtlar açılamaz.
   const OLD = 'wf_yonetim_v1', ITER = 310000, te = new TextEncoder(), td = new TextDecoder();
   let db = blank(), key = null, salt = null, queue = Promise.resolve();
@@ -31,29 +32,80 @@
   const lastBackup = () => +localStorage.getItem('wf_son_yedek') || 0;
   /** PIN unutulunca: her şey silinir. */
   function forget() { localStorage.removeItem(KEY); localStorage.removeItem(OLD); key = null; salt = null; db = blank(); }
-  const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  const note = (type, memberId, appId, text) => { db.log.unshift({ at: Date.now(), type, memberId, appId, text }); db.log.length = Math.min(db.log.length, 300); };
+  // ---------- Sunucu ----------
+  const BASE = () => (root.WF_API || 'https://webfabrik.com.tr/api') + '/v1';
+  let online = true;
+  const device = () => { let d = localStorage.getItem('wf_cihaz'); if (!d) { d = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('wf_cihaz', d); } return { id: d, name: 'WebFabrik Yönetim' }; };
+  /** Sunucuya istek. Hata olursa Error fırlatır: e.net (ulaşılamadı), e.status, e.code. Oturum düşmüşse (401) telefondaki oturum da kapanır. */
+  async function api(method, path, body) {
+    let r, j = null; const h = { 'Content-Type': 'application/json' }, sent = db.token; if (sent) { h.Authorization = 'Bearer ' + sent; h['X-WF-Token'] = sent; }
+    try { r = await fetch(BASE() + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' }); } catch (_) { online = false; const e = new Error(tr("sunucuya_ulasilamadi")); e.net = true; throw e; }
+    try { j = await r.json(); } catch (_) {}
+    online = true;
+    if (!r.ok || !j || !j.ok) { const e = new Error(j && j.hata && j.hata.mesaj ? j.hata.mesaj : tr("sunucu_hatasi", r.status)); e.status = r.status; e.code = j && j.hata && j.hata.kod; if (r.status === 401 && sent && db.token === sent) { db.token = null; db.user = null; save(); } throw e; }
+    return j;
+  }
+  // ---------- Oturum ----------
+  const user = () => db.user, signedIn = () => !!(db.token && db.user), isAdmin = () => signedIn() && !!db.user.emailVerified && !!db.user.isAdmin;
+  const enter = j => { db.token = j.token; db.user = j.user; save(); return j.user; };
+  const login = async (email, password) => enter(await api('POST', '/auth/login', { email, password, app: 'yonetim', device: device() }));
+  const register = async (name, email, password) => enter(await api('POST', '/auth/register', { name, email, password, app: 'yonetim', device: device() }));
+  const verify = async code => { db.user = (await api('POST', '/auth/verify', { code })).user; save(); return db.user; };
+  const me = async () => { db.user = (await api('GET', '/me')).user; save(); return db.user; };
+  const resend = () => api('POST', '/auth/verify/resend');
+  const forgot = email => api('POST', '/auth/forgot', { email });
+  const reset = (email, code, password) => api('POST', '/auth/reset', { email, code, password });
+  /** Çıkış: sunucudaki oturum kapanır, telefondaki üye kopyası silinir. Altyapı bilgileri kalır. */
+  async function logout() { try { if (db.token) await api('POST', '/auth/logout'); } catch (_) {} db.token = null; db.user = null; db.members = []; db.access = []; db.log = []; save(); }
+
+  // ---------- Eşitleme ----------
+  const slugify = s => { const m = { 'ç': 'c', 'ğ': 'g', 'ı': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u' }; let t = String(s).toLocaleLowerCase('tr').replace(/[çğıöşü]/g, c => m[c]).normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 38).replace(/-+$/, ''); if (!/^[a-z]/.test(t)) t = 'u-' + t; return t.length < 2 ? 'uygulama' : t.slice(0, 39); };
+  const prices = o => { const r = {}; for (const q of PLANS) if (o && o[q[0]] > 0) r[q[0]] = +o[q[0]]; return r; };
+  const fromApp = a => ({ id: String(a.id), slug: a.slug, name: a.name, pkg: a.pkg || '', playUrl: a.playUrl || '', iosUrl: a.iosUrl || '', trialHours: a.trialHours, prices: prices(a.prices), maxDevices: a.maxDevices, minVersion: a.minVersion, createdAt: a.createdAt, infra: db.infra[String(a.id)] });
+  const toApp = a => ({ name: a.name, pkg: a.pkg || '', playUrl: a.playUrl || '', iosUrl: a.iosUrl || '', trialHours: a.trialHours || 24, prices: prices(a.prices), maxDevices: a.maxDevices == null ? 2 : a.maxDevices, minVersion: a.minVersion || 0 });
+  const fromAccess = (memberId, x) => ({ memberId, appId: String(x.appId), trialEnd: x.trialEnd || null, licEnd: x.licEnd || null, plan: x.plan || null, source: x.source || null });
+  const planName = code => { const q = PLANS.find(x => x[0] === code); return q ? q[1] : (code === 'custom' ? tr("ozel_sure") : ''); };
+  /** Eski sürümde telefona elle girilmiş uygulamalar sunucuya taşınır; altyapı bilgileri telefonda kalır. Aynı paket adı ya da ad sunucuda varsa ona bağlanır. */
+  async function migrate(list) {
+    for (const o of db.apps.filter(a => !a.slug)) {
+      let s = list.find(a => (o.pkg && a.pkg === o.pkg) || a.name === o.name);
+      if (!s) { let slug = slugify(o.name), n = 2; while (list.some(a => a.slug === slug)) slug = slugify(o.name).slice(0, 35) + '-' + n++; s = (await api('POST', '/admin/apps', Object.assign({ slug }, toApp(o)))).app; list.push(s); }
+      if (o.infra && !db.infra[String(s.id)]) db.infra[String(s.id)] = o.infra;
+      o.slug = s.slug; save();
+    }
+  }
+  /** Sunucudaki uygulamaları, üyeleri ve hareketleri çeker; telefondaki şifreli kopyayı yeniler. */
+  async function sync() {
+    const [a, m, e] = await Promise.all([api('GET', '/admin/apps'), api('GET', '/admin/members'), api('GET', '/admin/events')]);
+    await migrate(a.apps);
+    db.apps = a.apps.map(fromApp); db.members = []; db.access = [];
+    for (const u of m.members) { const mid = String(u.id); db.members.push({ id: mid, name: u.name || u.email, email: u.email, phone: u.phone || '', club: u.club || '', city: u.city || '', role: u.role || '', blocked: !!u.blocked, createdAt: u.createdAt, emailVerified: !!u.emailVerified, isAdmin: !!u.isAdmin }); for (const x of (u.access || [])) db.access.push(fromAccess(mid, x)); }
+    db.log = e.events.map(l => ({ at: l.at, type: l.type, label: l.text, memberId: l.memberId == null ? null : String(l.memberId), member: l.member, app: l.app, text: planName(l.note) }));
+    for (const k of Object.keys(db.infra)) if (!db.apps.some(x => x.id === k)) delete db.infra[k];
+    db.demo = false; db.syncAt = Date.now(); save();
+  }
 
   // ---------- Uygulamalar ----------
   const app = i => db.apps.find(a => a.id === i) || null;
-  function saveApp(a) {
-    if (a.id) Object.assign(app(a.id), a); else { a.id = id(); a.createdAt = Date.now(); db.apps.push(a); }
-    save(); return a;
+  /** Uygulamayı sunucuya yazar (yeni ya da düzenleme). Yeni uygulamanın kısa adı addan türetilir. */
+  async function saveApp(o) {
+    let r;
+    if (o.id) r = (await api('PUT', '/admin/apps/' + o.id, toApp(Object.assign({}, app(o.id), o)))).app;
+    else { let slug = slugify(o.name), n = 2; while (db.apps.some(a => a.slug === slug)) slug = slugify(o.name).slice(0, 35) + '-' + n++; r = (await api('POST', '/admin/apps', Object.assign({ slug }, toApp(o)))).app; }
+    const a = fromApp(r), i = db.apps.findIndex(x => x.id === a.id); if (i < 0) db.apps.push(a); else db.apps[i] = a; save(); return a;
   }
-  function removeApp(i) { db.apps = db.apps.filter(a => a.id !== i); db.access = db.access.filter(x => x.appId !== i); save(); }
+  /** Altyapı bilgileri: yalnız bu telefonda, şifreli. */
+  function saveInfra(i, infra) { db.infra[i] = infra; const a = app(i); if (a) a.infra = infra; save(); }
+  async function removeApp(i) { await api('DELETE', '/admin/apps/' + i); db.apps = db.apps.filter(a => a.id !== i); db.access = db.access.filter(x => x.appId !== i); delete db.infra[i]; save(); }
 
   // ---------- Üyeler ----------
   const member = i => db.members.find(m => m.id === i) || null;
-  function saveMember(m) {
-    if (m.id) Object.assign(member(m.id), m); else { m.id = id(); m.createdAt = Date.now(); m.blocked = false; db.members.push(m); }
-    save(); return m;
-  }
-  function removeMember(i) { db.members = db.members.filter(m => m.id !== i); db.access = db.access.filter(x => x.memberId !== i); save(); }
-  function block(i, on) { const m = member(i); m.blocked = !!on; note(on ? 'block' : 'unblock', i, null, ''); save(); }
+  async function removeMember(i) { await api('DELETE', '/admin/members/' + i); db.members = db.members.filter(m => m.id !== i); db.access = db.access.filter(x => x.memberId !== i); save(); }
+  async function block(i, on) { await api('POST', '/admin/members/' + i + '/block', { on: !!on }); member(i).blocked = !!on; save(); }
 
   // ---------- Deneme ve lisans ----------
   const access = (memberId, appId) => db.access.find(x => x.memberId === memberId && x.appId === appId) || null;
-  const ensure = (memberId, appId) => { let x = access(memberId, appId); if (!x) { x = { memberId, appId, trialEnd: null, licEnd: null, plan: null, source: null }; db.access.push(x); } return x; };
+  const put = (memberId, appId, v) => { const x = fromAccess(memberId, Object.assign({ appId }, v)), i = db.access.findIndex(y => y.memberId === memberId && y.appId === appId); if (i < 0) db.access.push(x); else db.access[i] = x; save(); return x; };
   /** Durum: blocked, licensed, trial, expired, none. */
   function status(memberId, appId, now) {
     now = now || Date.now(); const m = member(memberId), x = access(memberId, appId);
@@ -61,13 +113,11 @@
     if (x.licEnd && x.licEnd > now) return 'licensed'; if (x.trialEnd && x.trialEnd > now) return 'trial';
     return x.licEnd || x.trialEnd ? 'expired' : 'none';
   }
-  function startTrial(memberId, appId) { const a = app(appId), x = ensure(memberId, appId); x.trialEnd = Date.now() + (a.trialHours || 24) * HOUR; note('trial', memberId, appId, ''); save(); return x; }
+  const act = async (memberId, appId, what, extra) => put(memberId, appId, (await api('POST', '/admin/members/' + memberId + '/' + what, Object.assign({ appId: +appId }, extra))).access);
+  const startTrial = (memberId, appId) => act(memberId, appId, 'trial');
   /** Lisans açar ya da uzatır. Süren lisans varsa bitişine eklenir. until verilirse bitiş o tarih olur. */
-  function grant(memberId, appId, planId, until) {
-    const x = ensure(memberId, appId), now = Date.now(), p = PLANS.find(q => q[0] === planId), from = x.licEnd && x.licEnd > now ? x.licEnd : now, was = x.licEnd && x.licEnd > now;
-    x.licEnd = until || from + p[2] * DAY; x.plan = until ? 'custom' : planId; x.source = 'manual'; note(was ? 'extend' : 'grant', memberId, appId, until ? '' : p[1]); save(); return x;
-  }
-  function revoke(memberId, appId) { const x = access(memberId, appId); if (!x) return; x.licEnd = Date.now() - 1; note('revoke', memberId, appId, ''); save(); }
+  const grant = (memberId, appId, planId, until) => act(memberId, appId, 'grant', until ? { until } : { plan: planId });
+  const revoke = (memberId, appId) => act(memberId, appId, 'revoke');
 
   // ---------- Özet ----------
   function counts(appId) {
@@ -77,18 +127,5 @@
   }
   const expiring = days => db.access.filter(x => x.licEnd && x.licEnd > Date.now() && x.licEnd - Date.now() < days * DAY && member(x.memberId) && app(x.appId)).sort((a, b) => a.licEnd - b.licEnd);
 
-  // ---------- Örnek veri ----------
-  function loadDemo() {
-    const now = Date.now(), a1 = db.apps.find(a => a.pkg === 'com.buluttaktik.tahtam') || saveApp({ name: tr("bulut_taktik_tahtam"), pkg: 'com.buluttaktik.tahtam', playUrl: '', iosUrl: '', trialHours: 24, prices: { w: 129, m: 299, q: 749, h: 1349, y: 2249 } });
-    const rows = [[tr("ornek_uye_1"), 'ornek1@example.com', tr("ornek_spor_kulubu"), tr("izmir"), tr("antrenor"), 'licensed'], [tr("ornek_uye_2"), 'ornek2@example.com', tr("deneme_genclik"), tr("ankara"), tr("antrenor"), 'trial'], [tr("ornek_uye_3"), 'ornek3@example.com', tr("sahil_spor"), tr("antalya"), tr("kulup_yoneticisi"), 'expired'], [tr("ornek_uye_4"), 'ornek4@example.com', tr("tepe_spor"), tr("bursa"), tr("antrenor"), 'soon']];
-    for (const r of rows) {
-      const m = saveMember({ name: r[0], email: r[1], phone: '', club: r[2], city: r[3], role: r[4] }), x = ensure(m.id, a1.id);
-      if (r[5] === 'licensed') { x.licEnd = now + 200 * DAY; x.plan = 'y'; x.source = 'play'; } if (r[5] === 'trial') x.trialEnd = now + 9 * HOUR; if (r[5] === 'expired') x.trialEnd = now - 3 * DAY; if (r[5] === 'soon') { x.licEnd = now + 4 * DAY; x.plan = 'm'; x.source = 'play'; }
-      note(r[5] === 'trial' || r[5] === 'expired' ? 'trial' : 'grant', m.id, a1.id, '');
-    }
-    db.demo = true; save();
-  }
-  function wipe() { db = blank(); save(); }
-
-  root.wfData = { PLANS, HOUR, DAY, db: () => db, save, app, saveApp, removeApp, member, saveMember, removeMember, block, access, status, startTrial, grant, revoke, counts, expiring, loadDemo, wipe, connected: () => false, hasPin, locked, unlock, setPin, lock, forget, exportBackup, importBackup, lastBackup, flush: () => queue };
+  root.wfData = { PLANS, HOUR, DAY, db: () => db, save, app, saveApp, saveInfra, removeApp, member, removeMember, block, access, status, startTrial, grant, revoke, counts, expiring, sync, login, register, verify, me, resend, forgot, reset, logout, user, signedIn, isAdmin, online: () => online, connected: isAdmin, hasPin, locked, unlock, setPin, lock, forget, exportBackup, importBackup, lastBackup, flush: () => queue };
 })(window);

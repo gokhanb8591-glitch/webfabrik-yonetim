@@ -39,3 +39,13 @@ cd android && ./gradlew assembleRelease
 ```
 
 İmza için `android/keystore.properties` gerekir (depoya girmez). Depoya her gönderimde GitHub imzasız APK'yı derler ve `apk-build` dalına koyar.
+
+## Sunucuya bağlı çalışma (0.5.0)
+
+Uygulama `https://webfabrik.com.tr/api` adresindeki WebFabrik merkezine bağlanır (kodu `sunucu/` klasöründe).
+
+- PIN'den sonra yönetici hesabıyla giriş yapılır (e-posta + şifre; ilk seferde üye ol ve e-postaya gelen kodu gir). Sunucunun ayarındaki yönetici e-postası dışındaki hesaplar giremez.
+- Uygulamalar, üyeler, deneme ve lisanslar sunucuda durur; telefon şifreli bir kopyasını tutar. Bağlantı yokken son kopya görünür, değişiklik yapılamaz.
+- Altyapı bilgileri (hosting, veritabanı şifreleri, ek satırlar) sunucuya gönderilmez; yalnız telefonda şifreli durur ve yedek dosyasına girer.
+- Üyeler elle eklenmez; uygulamalara üye olanlar kendiliğinden görünür.
+- Test: `tests/ui.cjs` gerçek API'ye karşı çalışır (başlıktaki açıklamaya bak).
