@@ -2,7 +2,7 @@
 
 WebFabrik uygulamalarının üyelik ve lisans yönetimi. Yalnız yöneticinin telefonunda çalışır; mağazalarda yayınlanmaz.
 
-## Durum: yerel mod (0.2.0)
+## Durum: yerel mod (0.3.0)
 
 Veritabanı henüz bağlı değil. Uygulamalar, üyeler, deneme ve lisans kayıtları yalnız bu telefonda (tarayıcı deposunda) durur. Ekranlar ve işlemler gerçek sistemde olacağı gibidir; veritabanı bağlanınca `www/js/data.js` içindeki işlevler sunucuya bağlanacak, ekran kodu aynı kalacak.
 
@@ -14,6 +14,7 @@ Veritabanı henüz bağlı değil. Uygulamalar, üyeler, deneme ve lisans kayıt
 - Deneme başlatma; haftalık, aylık, 3 aylık, 6 aylık, yıllık ya da özel tarihli lisans açma ve uzatma; iptal; engelleme
 - Özet: sayılar, 7 gün içinde bitecek lisanslar, son hareketler
 - Bildirim tercihleri (kaydedilir; bildirimler sunucu bağlanınca gelir)
+- PIN kilidi: uygulama PIN ile açılır; kayıtlar telefonda PIN'den türetilen anahtarla şifreli durur (PBKDF2 + AES-GCM). PIN unutulursa kayıtlar geri getirilemez
 
 Henüz olmayanlar: gerçek üyelerin gelmesi, mağaza ödemelerinin işlenmesi, bildirimler, yönetici girişi.
 

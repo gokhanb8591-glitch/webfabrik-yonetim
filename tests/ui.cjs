@@ -6,7 +6,12 @@ const { chromium } = require('playwright'), assert = require('assert'), B = proc
   p.setDefaultTimeout(8000); p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   const W = ms => p.waitForTimeout(ms), go = async q => { const l = p.locator(q).first(); await l.scrollIntoViewIfNeeded(); await l.tap(); await W(120); }, txt = q => p.locator(q).first().innerText(), shot = async n => { if (SHOT) await p.screenshot({ path: `${SHOT}/${n}.png` }); };
   const db = () => p.evaluate(() => JSON.parse(JSON.stringify(wfData.db()))), step = async (n, f) => { await f(); console.log('PASS ', n); };
-  await p.goto(B + '/index.html'); await p.waitForSelector('.tb');
+  const typePin = async s => { for (const c of s) await p.locator(`.kp2 [data-d="${c}"]`).tap(); await p.locator('.kp2 [data-go]').tap(); await W(150); }, raw = () => p.evaluate(() => localStorage.getItem('wf_yonetim_v2') || '');
+  await p.goto(B + '/index.html'); await p.waitForSelector('.lk');
+  await step('ilk açılış: PIN belirlenir (en az 4 hane, iki kez aynı), sonra uygulama açılır', async () => {
+    assert((await txt('.lk')).includes('PIN belirle')); await typePin('12'); assert((await txt('.lk')).includes('en az 4')); await typePin('2580'); assert((await txt('.lk')).includes('yeniden gir')); await typePin('2581'); assert((await txt('.lk')).includes('aynı değil')); await shot('0-pin');
+    await typePin('2580'); await typePin('2580'); await p.waitForSelector('.tb'); assert(await p.evaluate(() => wfData.hasPin() && !wfData.locked()));
+  });
   await step('boş açılış: sunucu uyarısı ve örnek veri önerisi', async () => { assert((await txt('.wn')).includes('Sunucu bağlı değil')); assert(await p.$('[data-demo]')); assert.equal((await db()).apps.length, 0); await shot('1-bos'); });
   await step('uygulama eklenir: ad zorunlu, deneme süresi ve fiyatlar kaydedilir', async () => {
     await go('[data-tab=apps]'); await go('[data-add]'); await go('.sh [data-ok]'); assert(await p.$('.sh'), 'adsız kaydedilmez');
@@ -43,12 +48,22 @@ const { chromium } = require('playwright'), assert = require('assert'), B = proc
   await step('özet ve süzgeç: sayılar ve hareketler doğru; kayıtlar yeniden açılınca durur', async () => {
     await go('.sh [data-x]'); await go('[data-tab=home]'); const k = await p.locator('.kp b').allInnerTexts(); assert.deepEqual(k, ['1', '1', '1', '0', '0', '0']); assert((await txt('.mn')).includes('Lisans açıldı')); await shot('5-ozet');
     await go('[data-tab=members]'); await go('[data-f=trial]'); assert.equal(await p.locator('.rw').count(), 0); await go('[data-f=licensed]'); assert.equal(await p.locator('.rw').count(), 1); await p.fill('.sr', 'izmir'); await W(150); assert.equal(await p.locator('.rw').count(), 1); await p.fill('.sr', 'yokboyle'); await W(150); assert.equal(await p.locator('.rw').count(), 0);
-    await p.reload(); await p.waitForSelector('.tb'); const d = await db(); assert.equal(d.members.length, 1); assert.equal(d.apps.length, 1); assert(d.log.length >= 5);
+    await p.evaluate(() => wfData.flush()); const blob = await raw(); assert(blob.length > 200 && !/Deneme Hoca|Örnek Spor|ornek_db|gizli|ftp-sifre|hoca@example/.test(blob), 'telefondaki kayıt şifreli, düz metin yok');
+    await p.reload(); await p.waitForSelector('.lk'); assert.equal(await p.evaluate(() => wfData.db().members.length), 0, 'kilitliyken kayıt bellekte yok'); assert.equal(await p.evaluate(() => wfBack()), false);
+    await typePin('1111'); await p.waitForFunction(() => document.querySelector('.lk p').textContent.includes('yanlış')); assert(await p.evaluate(() => wfData.locked())); await shot('5b-kilit');
+    await typePin('2580'); await p.waitForSelector('.tb'); const d = await db(); assert.equal(d.members.length, 1); assert.equal(d.apps.length, 1); assert(d.log.length >= 5); assert.equal(d.apps[0].infra.dbPass, ' gizli Şifre 1 ');
   });
   await step('örnek veri, bildirim tercihleri, silme', async () => {
     await go('[data-tab=settings]'); await go('[data-pref=cancel]'); assert.equal((await db()).prefs.cancel, false); await shot('6-ayarlar'); await go('[data-demo]'); let d = await db(); assert.equal(d.members.length, 5); assert.equal(d.apps.length, 1, 'aynı uygulama iki kez eklenmez'); await shot('7-ornek-ozet'); assert((await txt('.mn')).includes('gün kaldı'));
     await go('[data-tab=members]'); await shot('8-uyeler'); await p.locator('.rw', { hasText: 'Deneme Hoca' }).tap(); await go('.sh [data-del]'); await go('.sh [data-yes]'); d = await db(); assert.equal(d.members.length, 4); assert(!d.access.some(x => x.memberId === mid));
     await go('[data-tab=settings]'); await go('[data-wipe]'); await go('.sh [data-yes]'); d = await db(); assert.equal(d.members.length + d.apps.length + d.log.length, 0);
+  });
+  await step('PIN değişir; elle kilitlenir; 5 yanlış denemede bekletir; "PIN\'i unuttum" her şeyi siler', async () => {
+    await go('[data-tab=apps]'); await go('[data-add]'); await p.fill('.sh [data-k=name]', 'Kalıcı Uygulama'); await go('.sh [data-ok]'); await go('[data-tab=settings]'); await go('[data-pin]'); await typePin('9090'); await typePin('9090'); await p.waitForSelector('.tb');
+    await go('[data-tab=settings]'); await go('[data-lock]'); await p.waitForSelector('.lk'); await typePin('2580'); await p.waitForFunction(() => document.querySelector('.lk p').textContent.includes('yanlış')); assert(await p.evaluate(() => wfData.locked()), 'eski PIN açmaz');
+    await typePin('9090'); await p.waitForSelector('.tb'); assert.equal((await db()).apps[0].name, 'Kalıcı Uygulama'); await go('[data-tab=settings]'); await go('[data-lock]'); await p.waitForSelector('.lk');
+    for (let i = 0; i < 5; i++) { await typePin('0000'); await p.waitForFunction(() => /yanlış|bekle/.test(document.querySelector('.lk p').textContent)); } assert((await txt('.lk p')).includes('bekle')); await typePin('9090'); await W(300); assert(await p.evaluate(() => wfData.locked()), 'bekleme sürerken doğru PIN de açmaz');
+    await go('[data-forgot]'); await go('.sh [data-yes]'); assert((await txt('.lk')).includes('PIN belirle')); assert.equal(await raw(), ''); await typePin('4321'); await typePin('4321'); await p.waitForSelector('.tb'); assert.equal((await db()).apps.length, 0);
   });
   await step('geri tuşu: pencereyi kapatır, özete döner, özette çıkışa izin verir', async () => {
     await go('[data-tab=apps]'); await go('[data-add]'); assert.equal(await p.evaluate(() => wfBack()), true); assert(!(await p.$('.bk'))); assert.equal(await p.evaluate(() => wfBack()), true); assert(await p.$('[data-tab=home].on')); assert.equal(await p.evaluate(() => wfBack()), false);

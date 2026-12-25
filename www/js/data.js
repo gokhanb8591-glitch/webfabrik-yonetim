@@ -1,13 +1,31 @@
 /* WebFabrik Yönetim verisi. Şimdilik yalnız bu telefonda durur (yerel mod); veritabanı açılınca aynı işlevler sunucuya bağlanacak.
+ * Kayıtlar şifreli saklanır ve uygulama PIN ile açılır.
  * Kayıtlar: apps (uygulamalar), members (üyeler), access (üye + uygulama: deneme ve lisans), log (hareketler), prefs (bildirim tercihleri). */
 (function (root) {
   'use strict';
-  const KEY = 'wf_yonetim_v1', HOUR = 36e5, DAY = 864e5;
+  const KEY = 'wf_yonetim_v2', HOUR = 36e5, DAY = 864e5;
   const PLANS = [['w', tr("haftalik"), 7], ['m', tr("aylik"), 30], ['q', tr("3_aylik"), 91], ['h', tr("6_aylik"), 182], ['y', tr("yillik"), 365]];
   const blank = () => ({ apps: [], members: [], access: [], log: [], prefs: { signup: true, purchase: true, cancel: true, expiring: true }, demo: false });
-  let db = blank();
-  try { const s = localStorage.getItem(KEY); if (s) db = Object.assign(blank(), JSON.parse(s)); } catch (_) {}
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch (_) { return false; } };
+  // Kayıtlar telefonda şifreli durur: PIN'den türetilen anahtarla (PBKDF2 + AES-GCM). PIN hiçbir yere yazılmaz; unutulursa kayıtlar açılamaz.
+  const OLD = 'wf_yonetim_v1', ITER = 310000, te = new TextEncoder(), td = new TextDecoder();
+  let db = blank(), key = null, salt = null, queue = Promise.resolve();
+  const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }, ub64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const derive = async (pin, s) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: s, iterations: ITER, hash: 'SHA-256' }, await crypto.subtle.importKey('raw', te.encode(pin), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const stored = () => { try { const o = JSON.parse(localStorage.getItem(KEY)); return o && o.ct ? o : null; } catch (_) { return null; } };
+  const hasPin = () => !!stored(), locked = () => !key;
+  const write = async () => { const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, te.encode(JSON.stringify(db)))); localStorage.setItem(KEY, JSON.stringify({ v: 2, salt: b64(salt), iv: b64(iv), ct: b64(ct) })); };
+  const save = () => { if (!key) return false; queue = queue.then(write).catch(() => {}); return true; };
+  /** PIN doğruysa kayıtları açar. */
+  async function unlock(pin) { const s = stored(); if (!s) return false; try { const sl = ub64(s.salt), k = await derive(pin, sl), pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ub64(s.iv) }, k, ub64(s.ct)); db = Object.assign(blank(), JSON.parse(td.decode(pt))); key = k; salt = sl; return true; } catch (_) { return false; } }
+  /** İlk PIN'i koyar ya da (kilit açıkken) PIN'i değiştirir. Eski sürümün şifresiz kaydı varsa içeri alır ve siler. */
+  async function setPin(pin) {
+    if (hasPin() && !key) throw new Error('locked');
+    if (!hasPin()) { try { const s = localStorage.getItem(OLD); if (s) db = Object.assign(blank(), JSON.parse(s)); } catch (_) {} }
+    await queue; salt = crypto.getRandomValues(new Uint8Array(16)); key = await derive(pin, salt); await write(); localStorage.removeItem(OLD);
+  }
+  async function lock() { await queue; key = null; salt = null; db = blank(); }
+  /** PIN unutulunca: her şey silinir. */
+  function forget() { localStorage.removeItem(KEY); localStorage.removeItem(OLD); key = null; salt = null; db = blank(); }
   const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const note = (type, memberId, appId, text) => { db.log.unshift({ at: Date.now(), type, memberId, appId, text }); db.log.length = Math.min(db.log.length, 300); };
 
@@ -67,5 +85,5 @@
   }
   function wipe() { db = blank(); save(); }
 
-  root.wfData = { PLANS, HOUR, DAY, db: () => db, save, app, saveApp, removeApp, member, saveMember, removeMember, block, access, status, startTrial, grant, revoke, counts, expiring, loadDemo, wipe, connected: () => false };
+  root.wfData = { PLANS, HOUR, DAY, db: () => db, save, app, saveApp, removeApp, member, saveMember, removeMember, block, access, status, startTrial, grant, revoke, counts, expiring, loadDemo, wipe, connected: () => false, hasPin, locked, unlock, setPin, lock, forget, flush: () => queue };
 })(window);

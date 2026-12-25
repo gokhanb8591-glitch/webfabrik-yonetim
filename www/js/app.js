@@ -1,7 +1,7 @@
 /* WebFabrik Yönetim ekranları: özet, uygulamalar, üyeler, ayarlar. Veri işleri data.js içindedir. */
 (function () {
   'use strict';
-  const D = window.wfData, root = document.getElementById('app'), VERSION = '0.2.0';
+  const D = window.wfData, root = document.getElementById('app'), VERSION = '0.3.0';
   const $ = (q, el) => (el || document).querySelector(q), $$ = (q, el) => [...(el || document).querySelectorAll(q)];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const day = t => new Date(t).toLocaleDateString(WF_LOCALE, { day: 'numeric', month: 'long', year: 'numeric' }), stamp = t => new Date(t).toLocaleString(WF_LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -30,8 +30,44 @@
   const field = (label, key, val, attr) => `<label class="fd"><span>${label}</span><input data-k="${key}" value="${esc(val)}" ${attr || ''}></label>`;
   const read = s => { const o = {}; $$('[data-k]', s).forEach(i => { o[i.dataset.k] = i.value.trim(); }); return o; };
 
+  // ---------- Kilit ----------
+  const LOCK_KEY = 'wf_kilit_bekle';
+  /** PIN tuş takımı. done(pin) çağrılır; yanlışsa pad.fail(mesaj). */
+  function pinPad(title, note, done, extra) {
+    closeSheet(); let pin = '';
+    root.innerHTML = `<div class="lk"><img src="img/wf-mark.png" alt="" width="120"><h1>${esc(title)}</h1><p data-note>${esc(note)}</p><div class="dots" role="status" aria-live="polite" data-dots></div><div class="kp2">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-d="${n}">${n}</button>`).join('')}<button type="button" data-bs aria-label="${tr("sil")}">${ic('back')}</button><button type="button" data-d="0">0</button><button type="button" class="go" data-go>${tr("tamam")}</button></div>${extra || ''}</div>`;
+    const dots = () => { $('[data-dots]').innerHTML = Array.from({ length: Math.max(4, pin.length) }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join(''); $('[data-dots]').setAttribute('aria-label', tr("pin_hane_sayisi", pin.length)); };
+    const pad = { fail: m => { pin = ''; dots(); $('[data-note]').textContent = m; $('[data-note]').classList.add('er'); }, busy: on => $$('.kp2 button').forEach(b => { b.disabled = on; }) };
+    $$('[data-d]').forEach(b => b.onclick = () => { if (pin.length < 8) { pin += b.dataset.d; dots(); } });
+    $('[data-bs]').onclick = () => { pin = pin.slice(0, -1); dots(); };
+    $('[data-go]').onclick = () => { if (pin.length < 4) return pad.fail(tr("pin_en_az_4")); done(pin, pad); };
+    dots(); return pad;
+  }
+  /** İlk açılışta ya da değiştirirken: PIN iki kez girilir. */
+  function pinSetup(after, change) {
+    pinPad(change ? tr("yeni_pin") : tr("pin_belirle"), tr("pin_belirle_notu"), first => pinPad(tr("pin_tekrar"), tr("pin_tekrar_notu"), (again, pad) => {
+      if (again !== first) return pinSetup(after, change), $('[data-note]').classList.add('er'), $('[data-note]').textContent = tr("pinler_ayni_degil");
+      pad.busy(true); D.setPin(first).then(() => { after(); toast(change ? tr("pin_degisti") : tr("pin_kaydedildi")); }, () => pad.fail(tr("pin_kaydedilemedi")));
+    }), change ? `<button type="button" class="lnk" data-cancel>${tr("vazgec")}</button>` : '');
+    const c = $('[data-cancel]'); if (c) c.onclick = after;
+  }
+  function lockScreen() {
+    const wait = () => Math.ceil(((+localStorage.getItem(LOCK_KEY) || 0) - Date.now()) / 1000); let fails = 0;
+    const pad = pinPad(tr("webfabrik_yonetim"), tr("pin_gir"), (pin, pd) => {
+      if (wait() > 0) return pd.fail(tr("cok_deneme_bekle", wait()));
+      pd.busy(true); D.unlock(pin).then(ok => { pd.busy(false); if (ok) { localStorage.removeItem(LOCK_KEY); return render(); } if (++fails >= 5) { fails = 0; localStorage.setItem(LOCK_KEY, Date.now() + 30000); return pd.fail(tr("cok_deneme_bekle", 30)); } pd.fail(tr("yanlis_pin")); });
+    }, `<button type="button" class="lnk" data-forgot>${tr("pini_unuttum")}</button>`);
+    if (wait() > 0) pad.fail(tr("cok_deneme_bekle", wait()));
+    $('[data-forgot]').onclick = () => confirmBox(tr("pini_unuttum"), tr("pin_unutma_aciklama"), tr("hepsini_sil"), () => { D.forget(); localStorage.removeItem(LOCK_KEY); start(); });
+  }
+  const start = () => D.hasPin() ? (D.locked() ? lockScreen() : render()) : pinSetup(render);
+  // Uygulama 60 saniyeden uzun arka planda kalırsa yeniden PIN ister.
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 60000 && !D.locked()) D.lock().then(lockScreen); });
+
   // ---------- Çatı ----------
   function render() {
+    if (D.locked()) return start();
     const tabs = [['home', tr("ozet"), 'home'], ['apps', tr("uygulamalar"), 'apps'], ['members', tr("uyeler"), 'people'], ['settings', tr("ayarlar"), 'gear']];
     root.innerHTML = `<header class="hd"><img src="img/wf-wordmark.png" alt="${tr("webfabrik")}"><span>${tr("yonetim")}</span></header>\n${D.connected() ? '' : `<div class="wn" role="note"><b>${tr("sunucu_bagli_degil")}</b> ${tr("buradaki_kayitlar_yalniz_bu_telefonda_durur")}</div>`}\n<main class="mn" data-main></main>\n<nav class="tb" aria-label="${tr("bolumler")}">${tabs.map(t => `<button type="button" data-tab="${t[0]}" class="${V.tab === t[0] ? 'on' : ''}" aria-current="${V.tab === t[0] ? 'page' : 'false'}">${ic(t[2])}<span>${t[1]}</span></button>`).join('')}</nav>`;
     $$('[data-tab]').forEach(b => b.onclick = () => { V.tab = b.dataset.tab; render(); });
@@ -113,15 +149,18 @@
   // ---------- Ayarlar ----------
   function settings(el) {
     const db = D.db(), P = [['signup', tr("yeni_uye_olup_denemeye_baslayinca")], ['purchase', tr("lisans_satin_alininca_ya_da_yenilenince")], ['cancel', tr("lisans_iptal_ya_da_iade_edilince")], ['expiring', tr("bir_lisansin_bitmesine_az_kalinca")]];
-    el.innerHTML = `<h3>${tr("sunucu")}</h3><div class="ac"><div class="ach"><b>${tr("veritabani")}</b><span class="st old">${tr("bagli_degil")}</span></div><p>${tr("uygulama_yerel_modda_veritabani_baglaninca_u")}</p></div>\n<h3>${tr("bildirimler")}</h3><p class="nt">${tr("tercihlerin_kaydedilir_bildirimler_sunucu_ba")}</p>${P.map(p => `<label class="sw"><span>${p[1]}</span><input type="checkbox" data-pref="${p[0]}" ${db.prefs[p[0]] ? 'checked' : ''}></label>`).join('')}\n<h3>${tr("yerel_veri")}</h3><div class="cx"><button type="button" class="btn g" data-demo>${tr("ornek_veri_yukle")}</button><button type="button" class="btn d" data-wipe>${tr("butun_yerel_veriyi_sil")}</button></div>\n<h3>${tr("hakkinda")}</h3><div class="ab"><img src="img/wf-mark.png" alt="" width="96"><b>${tr("webfabrik_yonetim")}</b><small>${tr("surum", VERSION)}</small><p>${tr("webfabrik_uygulamalarinin_uyelik_ve_lisans_y")}</p></div>`;
+    el.innerHTML = `<h3>${tr("sunucu")}</h3><div class="ac"><div class="ach"><b>${tr("veritabani")}</b><span class="st old">${tr("bagli_degil")}</span></div><p>${tr("uygulama_yerel_modda_veritabani_baglaninca_u")}</p></div>\n<h3>${tr("bildirimler")}</h3><p class="nt">${tr("tercihlerin_kaydedilir_bildirimler_sunucu_ba")}</p>${P.map(p => `<label class="sw"><span>${p[1]}</span><input type="checkbox" data-pref="${p[0]}" ${db.prefs[p[0]] ? 'checked' : ''}></label>`).join('')}\n<h3>${tr("guvenlik")}</h3><p class="nt">${tr("guvenlik_notu")}</p><div class="cx"><button type="button" class="btn g" data-pin>${tr("pini_degistir")}</button><button type="button" class="btn g" data-lock>${tr("simdi_kilitle")}</button></div>
+<h3>${tr("yerel_veri")}</h3><div class="cx"><button type="button" class="btn g" data-demo>${tr("ornek_veri_yukle")}</button><button type="button" class="btn d" data-wipe>${tr("butun_yerel_veriyi_sil")}</button></div>\n<h3>${tr("hakkinda")}</h3><div class="ab"><img src="img/wf-mark.png" alt="" width="96"><b>${tr("webfabrik_yonetim")}</b><small>${tr("surum", VERSION)}</small><p>${tr("webfabrik_uygulamalarinin_uyelik_ve_lisans_y")}</p></div>`;
     $$('[data-pref]', el).forEach(c => c.onchange = () => { db.prefs[c.dataset.pref] = c.checked; D.save(); });
+    $('[data-pin]', el).onclick = () => pinSetup(render, true);
+    $('[data-lock]', el).onclick = () => D.lock().then(lockScreen);
     $('[data-demo]', el).onclick = () => { D.loadDemo(); V.tab = 'home'; render(); toast(tr("ornek_veri_yuklendi")); };
     $('[data-wipe]', el).onclick = () => confirmBox(tr("butun_yerel_veriyi_sil"), tr("bu_telefondaki_uygulamalar_uyeler_lisans_kay"), tr("sil"), () => { D.wipe(); V.tab = 'home'; render(); toast(tr("yerel_veri_silindi")); });
   }
 
   // Telefonun geri tuşu: açık pencereyi kapatır, yoksa özete döner, özetteyse uygulamadan çıkar.
-  window.wfBack = () => { if ($('.bk')) { closeSheet(); return true; } if (V.tab !== 'home') { V.tab = 'home'; render(); return true; } return false; };
+  window.wfBack = () => { if ($('.bk')) { closeSheet(); return true; } if (D.locked()) return false; if (V.tab !== 'home') { V.tab = 'home'; render(); return true; } return false; };
   const cap = window.Capacitor, capApp = cap && cap.Plugins && cap.Plugins.App;
   if (capApp && cap.isNativePlatform && cap.isNativePlatform()) capApp.addListener('backButton', () => { if (!window.wfBack()) capApp.exitApp(); });
-  render();
+  start();
 })();
