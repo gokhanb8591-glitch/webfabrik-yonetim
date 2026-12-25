@@ -21,6 +21,8 @@ final class Wf
     public static array $metin = [];
     public static ?array $uye = null;      // giriş yapmış üye
     public static ?array $oturum = null;
+    public static ?string $gunluk = null;  // hata günlüğü dosyası (ayar klasöründe, public_html dışında)
+    public static string $postaHata = '';  // son e-posta gönderme hatası
 
     public static function metin(string $k, ...$a): string
     {
@@ -107,17 +109,72 @@ function hiz(string $anahtar, int $en, int $dakika = 15): void
 }
 
 // ---------- E-posta ----------
-function posta(string $kime, string $konu, string $govde): void
+/** Sunucu hatalarını ayar klasöründeki hata.log dosyasına yazar. Şifre, kod ve belirteç yazılmaz. */
+function gunluk(string $m): void
+{
+    $y = Wf::$gunluk;
+    if (!$y) return;
+    if ((int) @filesize($y) > 200000) @rename($y, $y . '.eski');
+    @file_put_contents($y, gmdate('Y-m-d H:i:s') . ' ' . str_replace(["\r", "\n"], ' ', mb_substr($m, 0, 500)) . "\n", FILE_APPEND | LOCK_EX);
+}
+/** E-posta gönderir; gönderemezse false döner ve nedeni günlüğe yazar (istek yarıda kalmaz).
+ * Ayarda posta.smtp varsa o hesapla (kimlik doğrulamalı SMTP), yoksa PHP mail() ile gönderir. */
+function posta(string $kime, string $konu, string $govde): bool
 {
     $p = Wf::$ayar['posta'] ?? [];
     if (($p['surucu'] ?? 'mail') === 'dosya') {      // yalnız testte: e-postalar klasöre yazılır
         file_put_contents(rtrim($p['klasor'], '/') . '/' . microtime(true) . '-' . bin2hex(random_bytes(3)) . '.json', json_encode(['kime' => $kime, 'konu' => $konu, 'govde' => $govde], JSON_UNESCAPED_UNICODE));
-        return;
+        return true;
     }
     $gonderen = $p['gonderen'] ?? ('bilgi@' . ($_SERVER['SERVER_NAME'] ?? 'localhost'));
     $ad = '=?UTF-8?B?' . base64_encode($p['ad'] ?? 'WebFabrik') . '?=';
-    $bas = "From: $ad <$gonderen>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit";
-    @mail($kime, '=?UTF-8?B?' . base64_encode($konu) . '?=', $govde, $bas, '-f' . $gonderen);
+    $baslik = '=?UTF-8?B?' . base64_encode($konu) . '?=';
+    try {
+        if (!filter_var($kime, FILTER_VALIDATE_EMAIL) || !filter_var($gonderen, FILTER_VALIDATE_EMAIL)) throw new RuntimeException('adres geçersiz');
+        if (!empty($p['smtp']['host'])) { smtp_gonder($p['smtp'], $gonderen, $ad, $kime, $baslik, $govde); return true; }
+        if (!function_exists('mail')) throw new RuntimeException('PHP mail() bu sunucuda kapalı; SMTP ayarı gerekli');
+        $bas = "From: $ad <$gonderen>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit";
+        if (!@mail($kime, $baslik, $govde, $bas, '-f' . $gonderen)) throw new RuntimeException('PHP mail() gönderemedi: ' . (error_get_last()['message'] ?? 'neden bildirilmedi'));
+        return true;
+    } catch (Throwable $e) {
+        Wf::$postaHata = $e->getMessage();
+        gunluk('posta: ' . $e->getMessage());
+        return false;
+    }
+}
+/** Kimlik doğrulamalı SMTP ile tek e-posta gönderir. 465: doğrudan TLS; başka port: sunucu sunuyorsa STARTTLS. Hata olursa RuntimeException. */
+function smtp_gonder(array $s, string $gonderen, string $ad, string $kime, string $baslik, string $govde): void
+{
+    $host = (string) $s['host']; $port = (int) ($s['port'] ?? 465); $tls = $port === 465;
+    $ssl = ['verify_peer' => true, 'verify_peer_name' => empty($s['ad_denetimsiz']), 'peer_name' => $host, 'SNI_enabled' => true];
+    $f = @stream_socket_client(($tls ? 'ssl://' : 'tcp://') . $host . ':' . $port, $no, $msg, 15, STREAM_CLIENT_CONNECT, stream_context_create(['ssl' => $ssl]));
+    if (!$f) throw new RuntimeException("SMTP bağlantısı kurulamadı ($host:$port): " . ($msg ?: 'neden bildirilmedi'));
+    stream_set_timeout($f, 15);
+    $oku = function () use ($f): string { $t = ''; while (($l = fgets($f, 1000)) !== false) { $t .= $l; if (strlen($l) < 4 || $l[3] === ' ') break; } return $t; };
+    $bekle = function (string $kod, string $adim) use ($oku): string { $t = $oku(); if (!str_starts_with($t, $kod)) throw new RuntimeException("SMTP $adim adımı reddedildi: " . (trim(mb_substr($t, 0, 200)) ?: 'yanıt yok')); return $t; };
+    $yaz = function (string $satir) use ($f): void { fwrite($f, $satir . "\r\n"); };
+    try {
+        $bekle('220', 'karşılama');
+        $ben = preg_replace('/^.*@/', '', $gonderen);
+        $yaz("EHLO $ben"); $e = $bekle('250', 'EHLO');
+        if (!$tls && stripos($e, 'STARTTLS') !== false) {
+            $yaz('STARTTLS'); $bekle('220', 'STARTTLS');
+            if (!@stream_socket_enable_crypto($f, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) throw new RuntimeException('SMTP şifreli bağlantı kurulamadı (sertifika adı uyuşmuyor olabilir)');
+            $yaz("EHLO $ben"); $bekle('250', 'EHLO');
+        }
+        if ((string) ($s['user'] ?? '') !== '') {
+            $yaz('AUTH LOGIN'); $bekle('334', 'AUTH');
+            $yaz(base64_encode((string) $s['user'])); $bekle('334', 'kullanıcı adı');
+            $yaz(base64_encode((string) ($s['pass'] ?? ''))); $bekle('235', 'şifre');
+        }
+        $yaz("MAIL FROM:<$gonderen>"); $bekle('250', 'MAIL FROM');
+        $yaz("RCPT TO:<$kime>"); $bekle('25', 'RCPT TO');
+        $yaz('DATA'); $bekle('354', 'DATA');
+        $metin = preg_replace('/^\./m', '..', str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $govde)));
+        $yaz("From: $ad <$gonderen>\r\nTo: <$kime>\r\nSubject: $baslik\r\nDate: " . gmdate('D, d M Y H:i:s') . " +0000\r\nMessage-ID: <" . bin2hex(random_bytes(12)) . "@$ben>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n$metin\r\n.");
+        $bekle('250', 'gönderim');
+        $yaz('QUIT');
+    } finally { fclose($f); }
 }
 function yoneticilere(string $konu, string $govde): void
 {
@@ -126,13 +183,13 @@ function yoneticilere(string $konu, string $govde): void
 
 // ---------- Kodlar (e-posta doğrulama, şifre sıfırlama) ----------
 function kod_ozet(string $kod, int $uyeId, string $tur): string { return hash_hmac('sha256', $tur . ':' . $uyeId . ':' . $kod, Wf::$ayar['gizli_anahtar']); }
-function kod_gonder(array $uye, string $tur): void
+function kod_gonder(array $uye, string $tur): bool
 {
     $kod = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     Wf::q('DELETE FROM codes WHERE user_id = ? AND kind = ?', [$uye['id'], $tur]);
     Wf::q('INSERT INTO codes (user_id, kind, code_hash, expires, tries) VALUES (?, ?, ?, ?, 0)', [$uye['id'], $tur, kod_ozet($kod, (int) $uye['id'], $tur), sonra(60 * KOD_DAKIKA)]);
     $m = $tur === 'verify' ? 'dogrula' : 'sifre';
-    posta($uye['email'], Wf::metin("posta.$m.konu", $kod), Wf::metin("posta.$m.govde", $kod));
+    return posta($uye['email'], Wf::metin("posta.$m.konu", $kod), Wf::metin("posta.$m.govde", $kod));
 }
 /** Kod doğruysa siler ve true döner. 5 yanlış denemeden sonra kod geçersiz olur. */
 function kod_dogru(int $uyeId, string $tur, string $kod): bool

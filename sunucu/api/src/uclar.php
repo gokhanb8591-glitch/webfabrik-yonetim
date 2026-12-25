@@ -15,10 +15,10 @@ function sifre_al(string $ad = 'password'): string
     if (!is_string($s) || mb_strlen($s) < 8 || strlen($s) > 200) throw new Hata('hata.sifre_kisa');
     return $s;
 }
-function giris_yaniti(array $u): never
+function giris_yaniti(array $u, array $ek = []): never
 {
     yonetici_guncelle($u);
-    yanit(['token' => oturum_ac($u), 'user' => uye_gorunum($u)]);
+    yanit(['token' => oturum_ac($u), 'user' => uye_gorunum($u)] + $ek);
 }
 
 function uc_kayit(): never
@@ -29,8 +29,7 @@ function uc_kayit(): never
     Wf::q('INSERT INTO users (email, pass_hash, name, created) VALUES (?, ?, ?, ?)', [$e, password_hash($s, PASSWORD_DEFAULT), alan('name', 80), simdi()]);
     $u = Wf::q('SELECT * FROM users WHERE email = ?', [$e])->fetch();
     hareket('signup', (int) $u['id'], null);
-    kod_gonder($u, 'verify');
-    giris_yaniti($u);
+    giris_yaniti($u, ['codeSent' => kod_gonder($u, 'verify')]);     // e-posta gönderilemese de üyelik açılır; kod yeniden istenebilir
 }
 function uc_giris(): never
 {
@@ -89,7 +88,7 @@ function uc_dogrula_yeniden(): never
 {
     $u = giris_sart();
     hiz('kod:' . $u['id'], 4);
-    if (!$u['email_verified']) kod_gonder($u, 'verify');
+    if (!$u['email_verified'] && !kod_gonder($u, 'verify')) throw new Hata('hata.posta', 502);
     yanit();
 }
 /** Hesap olsa da olmasa da aynı yanıt döner; böylece kimin üye olduğu dışarıdan anlaşılmaz. */

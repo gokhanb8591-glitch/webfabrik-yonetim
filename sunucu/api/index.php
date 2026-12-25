@@ -11,9 +11,52 @@ Wf::$metin = require __DIR__ . '/src/metin.php';
 set_exception_handler(function (Throwable $e) {
     if ($e instanceof Hata) hata_yanit($e);
     error_log('WebFabrik API: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+    gunluk(get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
     hata_yanit(new Hata($e instanceof PDOException && kurulu_surum_guvenli() === 0 ? 'hata.kurulum_yok' : 'hata.sunucu', 500));
 });
 function kurulu_surum_guvenli(): int { try { return kurulu_surum(); } catch (Throwable $e) { return 0; } }
+
+/** Wf::$ayar içeriğini ayar dosyasına yazar (public_html dışında, yalnız sahibine açık). */
+function ayar_yaz(string $yol): void
+{
+    $icerik = "<?php\n/* WebFabrik API ayarları. Kurulum sayfası oluşturdu. Bu dosya public_html dışında durur; kimseyle paylaşma.\n * Alanların açıklaması: depodaki sunucu/ayar/config.ornek.php */\nreturn " . var_export(Wf::$ayar, true) . ";\n";
+    if (@file_put_contents($yol, $icerik, LOCK_EX) === false) throw new Hata('hata.ayar_yazilamadi', 500, [dirname($yol)]);
+    @chmod($yol, 0600);
+    if (function_exists('opcache_invalidate')) @opcache_invalidate($yol, true);
+}
+/** Kurulum sayfasındaki tanı ve e-posta ayarı: sahibi olduğunu veritabanı şifresini yazarak kanıtlar. */
+function kurulum_sahibi(): void
+{
+    try { hiz('kurulum:' . ip(), 12); } catch (PDOException $e) {}
+    $s = govde()['dbPass'] ?? '';
+    if (!is_string($s) || $s === '' || !hash_equals((string) (Wf::$ayar['db']['pass'] ?? ''), $s)) throw new Hata('hata.kurulum_sifre', 403);
+}
+function tani(): array
+{
+    $p = Wf::$ayar['posta'] ?? []; $g = Wf::$gunluk;
+    $satirlar = $g && is_file($g) ? array_slice(file($g, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [], -15) : [];
+    return ['php' => PHP_VERSION, 'mail' => function_exists('mail'), 'openssl' => extension_loaded('openssl'), 'gonderen' => $p['gonderen'] ?? '', 'yoneticiler' => Wf::$ayar['yoneticiler'] ?? [],
+        'smtp' => empty($p['smtp']['host']) ? null : ['host' => $p['smtp']['host'], 'port' => (int) ($p['smtp']['port'] ?? 465), 'user' => $p['smtp']['user'] ?? ''], 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'gunluk' => $satirlar];
+}
+/** E-posta ayarını yazar ve yöneticiye deneme e-postası gönderir. smtpHost boşsa PHP mail() kullanılır. Şifre boş bırakılırsa eskisi kalır. */
+function posta_ayarla(string $yol): never
+{
+    kurulum_sahibi();
+    $g = govde(); $gon = mb_strtolower(alan('sender', 190)); $host = strtolower(alan('smtpHost', 190)); $kul = alan('smtpUser', 190); $port = (int) ($g['smtpPort'] ?? 465); $sifre = $g['smtpPass'] ?? '';
+    if (!filter_var($gon, FILTER_VALIDATE_EMAIL)) throw new Hata('hata.eposta');
+    if ($host !== '' && !preg_match('/^[a-z0-9.-]+$/', $host)) throw new Hata('hata.alan', 400, ['smtpHost']);
+    if ($host !== '' && ($port < 1 || $port > 65535)) throw new Hata('hata.alan', 400, ['smtpPort']);
+    if (!is_string($sifre) || strlen($sifre) > 300) throw new Hata('hata.alan', 400, ['smtpPass']);
+    $eski = Wf::$ayar['posta']['smtp'] ?? [];
+    $posta = ['gonderen' => $gon, 'ad' => Wf::$ayar['posta']['ad'] ?? 'WebFabrik'];
+    foreach (['surucu', 'klasor'] as $k) if (isset(Wf::$ayar['posta'][$k])) $posta[$k] = Wf::$ayar['posta'][$k];
+    if ($host !== '') $posta['smtp'] = ['host' => $host, 'port' => $port, 'user' => $kul !== '' ? $kul : $gon, 'pass' => $sifre !== '' ? $sifre : (string) ($eski['pass'] ?? '')] + (!empty($g['looseName']) ? ['ad_denetimsiz' => true] : []);
+    Wf::$ayar['posta'] = $posta;
+    ayar_yaz($yol);
+    $kime = (string) (Wf::$ayar['yoneticiler'][0] ?? '');
+    $oldu = posta($kime, Wf::metin('posta.deneme.konu'), Wf::metin('posta.deneme.govde'));
+    yanit(['sent' => $oldu, 'to' => $kime, 'error' => $oldu ? null : Wf::$postaHata, 'tani' => tani()]);
+}
 
 /** İlk kurulum: veritabanı bilgisi denenir, ayar dosyası public_html dışına yazılır, tablolar kurulur. Ayar dosyası varken çalışmaz. */
 function ilk_kurulum(string $yol): never
@@ -38,9 +81,7 @@ function ilk_kurulum(string $yol): never
     try { Wf::db(); } catch (PDOException $e) { Wf::$pdo = null; throw new Hata('hata.db_baglanti'); }
     $klasor = dirname($yol);
     if (!is_dir($klasor) && !@mkdir($klasor, 0700, true)) throw new Hata('hata.ayar_yazilamadi', 500, [$klasor]);
-    $icerik = "<?php\n/* WebFabrik API ayarları. Kurulum sayfası oluşturdu. Bu dosya public_html dışında durur; kimseyle paylaşma.\n * Alanların açıklaması: depodaki sunucu/ayar/config.ornek.php */\nreturn " . var_export(Wf::$ayar, true) . ";\n";
-    if (@file_put_contents($yol, $icerik, LOCK_EX) === false) throw new Hata('hata.ayar_yazilamadi', 500, [$klasor]);
-    @chmod($yol, 0600);
+    ayar_yaz($yol);
     yanit(['surum' => kur(), 'gonderen' => $gon, 'kurulumAnahtari' => Wf::$ayar['kurulum_anahtari']], 201);
 }
 
@@ -53,6 +94,7 @@ $yol = '/' . trim(preg_replace('#^/index\.php#', '', $yol), '/');
 
 // ---------- Ayar ----------
 $ayarYolu = getenv('WF_CONFIG') ?: dirname(__DIR__, 2) . '/webfabrik-ayar/config.php';
+Wf::$gunluk = dirname($ayarYolu) . '/hata.log';
 if (!is_file($ayarYolu)) {
     // İlk kurulum: ayar dosyası yokken yalnız durum ve ayar yazma uçları çalışır (bkz. kurulum.html).
     if ($yol === '/v1/durum' && $yontem === 'GET') yanit(['surum' => WF_SURUM, 'ayar' => false, 'kurulu' => false, 'zaman' => time() * 1000]);
@@ -75,6 +117,8 @@ if ($yontem === 'OPTIONS') { http_response_code(204); exit; }
 
 // Kurulum ve durum, tablolar olmadan da çalışır.
 if ($yol === '/v1/durum' && $yontem === 'GET') yanit(['surum' => WF_SURUM, 'ayar' => true, 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'zaman' => time() * 1000]);
+if ($yol === '/v1/kurulum/tani' && $yontem === 'POST') { kurulum_sahibi(); yanit(['tani' => tani()]); }
+if ($yol === '/v1/kurulum/posta' && $yontem === 'POST') posta_ayarla($ayarYolu);
 if ($yol === '/v1/kurulum' && $yontem === 'POST') {
     $a = (string) (Wf::$ayar['kurulum_anahtari'] ?? '');
     if (strlen($a) < 16 || str_starts_with($a, 'BURAYA') || !hash_equals($a, (string) (govde()['anahtar'] ?? ''))) throw new Hata('hata.kurulum_anahtari', 403);

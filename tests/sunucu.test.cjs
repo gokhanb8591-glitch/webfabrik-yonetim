@@ -21,6 +21,29 @@ if (CFG) test('ilk kurulum: ayar dosyası yokken form çalışır; yanlış şif
   await fail(404, null, 'POST', '/v1/kurulum/ayar', { ...v, dbPass: process.env.WF_DB_PASS }); const d = await ok('GET', '/v1/durum'); assert.equal(d.ayar, true); assert.equal(d.kurulu, true);
   const reg = await ok('POST', '/v1/auth/register', { email: 'ilk@example.com', password: 'ilk-sifre-123' }); assert(reg.token, 'kurulumdan sonra üyelik çalışır');
 });
+if (CFG) test('e-posta: gönderilemese de üyelik açılır ve neden günlüğe yazılır; tanı ve ayar veritabanı şifresi ister; SMTP hesabıyla kod ve deneme e-postası gider', async () => {
+  const net = require('net'), got = [], PASS = process.env.WF_DB_PASS, LOG = path.join(path.dirname(CFG), 'hata.log');
+  // Sahte SMTP sunucusu: kimlik doğrulama ister, gelen e-postaları toplar.
+  const srv = net.createServer(c => { let st = 0, buf = '', m = {}; c.write('220 sahte ESMTP\r\n'); c.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\r\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 2);
+    if (st === 3) { if (l === '.') { got.push(m); m = {}; st = 0; c.write('250 alindi\r\n'); } else m.data = (m.data || '') + l + '\n'; continue; }
+    if (st === 1) { m.user = Buffer.from(l, 'base64').toString(); st = 2; c.write('334 UGFzc3dvcmQ6\r\n'); continue; }
+    if (st === 2) { m.pass = Buffer.from(l, 'base64').toString(); st = 0; c.write(m.pass === 'posta-sifresi' ? '235 tamam\r\n' : '535 kimlik dogrulanamadi\r\n'); continue; }
+    if (/^EHLO/.test(l)) c.write('250-sahte\r\n250 AUTH LOGIN\r\n'); else if (l === 'AUTH LOGIN') { st = 1; c.write('334 VXNlcm5hbWU6\r\n'); } else if (/^MAIL FROM/.test(l)) { m.from = l; c.write('250 ok\r\n'); } else if (/^RCPT TO/.test(l)) { m.to = l; c.write('250 ok\r\n'); } else if (l === 'DATA') { st = 3; c.write('354 yaz\r\n'); } else if (l === 'QUIT') { c.write('221 hosca kal\r\n'); c.end(); } else c.write('500 bilinmiyor\r\n'); } }); c.on('error', () => {}); });
+  await new Promise(r => srv.listen(2526, '127.0.0.1', r));
+  try {
+    await fail(403, 'hata.kurulum_sifre', 'POST', '/v1/kurulum/tani', { dbPass: 'yanlis' }); await fail(403, 'hata.kurulum_sifre', 'POST', '/v1/kurulum/posta', { dbPass: '', sender: 'a@b.co' });
+    const base = { dbPass: PASS, sender: 'bilgi@example.com', smtpHost: '127.0.0.1', smtpPort: 1, smtpUser: '', smtpPass: 'posta-sifresi' };
+    let r = await ok('POST', '/v1/kurulum/posta', base); assert.equal(r.sent, false); assert(/bağlantısı kurulamadı/.test(r.error), r.error); assert.deepEqual(r.tani.smtp, { host: '127.0.0.1', port: 1, user: 'bilgi@example.com' }); assert(!JSON.stringify(r).includes('posta-sifresi'), 'yanıtta şifre yok');
+    r = await ok('POST', '/v1/auth/register', { email: 'kodsuz@example.com', password: 'kodsuz-sifre-1' }); assert.equal(r.codeSent, false, 'e-posta gitmese de üyelik açılır'); assert(r.token); await fail(502, 'hata.posta', 'POST', '/v1/auth/verify/resend', null, r.token);
+    const log = fs.readFileSync(LOG, 'utf8'); assert(/posta: SMTP bağlantısı kurulamadı/.test(log)); assert(!/posta-sifresi|kodsuz-sifre/.test(log), 'günlükte şifre yok');
+    r = await ok('POST', '/v1/kurulum/posta', { ...base, smtpPort: 2526, smtpPass: 'yanlis-sifre' }); assert.equal(r.sent, false); assert(/şifre adımı reddedildi: 535/.test(r.error), r.error);
+    r = await ok('POST', '/v1/kurulum/posta', { ...base, smtpPort: 2526 }); assert.equal(r.sent, true, r.error); assert.equal(r.to, 'yonetici@example.com'); assert.equal(got.length, 1); assert.equal(got[0].user, 'bilgi@example.com'); assert.equal(got[0].from, 'MAIL FROM:<bilgi@example.com>'); assert.equal(got[0].to, 'RCPT TO:<yonetici@example.com>'); assert(/^Subject: =\?UTF-8\?B\?/m.test(got[0].data) && got[0].data.includes('deneme e-postasıdır'));
+    r = await ok('POST', '/v1/kurulum/posta', { ...base, smtpPort: 2526, smtpPass: '' }); assert.equal(r.sent, true, 'şifre boş bırakılınca kayıtlı şifre kalır'); assert.equal(fs.statSync(CFG).mode & 0o777, 0o600);
+    const u = await ok('POST', '/v1/auth/register', { email: 'kodlu@example.com', password: 'kodlu-sifre-12' }); assert.equal(u.codeSent, true); const m = got[got.length - 1]; assert.equal(m.to, 'RCPT TO:<kodlu@example.com>'); const kod = /kodun: (\d{6})/.exec(m.data)[1]; assert.equal((await ok('POST', '/v1/auth/verify', { code: kod }, u.token)).user.emailVerified, true);
+    r = await ok('POST', '/v1/kurulum/tani', { dbPass: PASS }); assert.equal(r.tani.kurulu, true); assert(r.tani.gunluk.length >= 2 && r.tani.gunluk.every(l => !/sifre-1|posta-sifresi/.test(l))); assert.equal(typeof r.tani.mail, 'boolean');
+    assert.equal((await ok('GET', '/v1/durum')).kurulu, true, 'ayar yeniden yazılınca sunucu çalışmaya devam eder');
+  } finally { srv.close(); }
+});
 else test('kurulum: anahtarsız olmaz; anahtarla tablolar kurulur; yeniden çalıştırılabilir', async () => {
   assert.equal((await ok('GET', '/v1/durum')).kurulu, false); await fail(500, 'hata.kurulum_yok', 'POST', '/v1/auth/login', { email: 'a@b.co', password: 'x' });
   await fail(403, 'hata.kurulum_anahtari', 'POST', '/v1/kurulum', { anahtar: 'yanlis' }); assert.equal((await ok('POST', '/v1/kurulum', { anahtar: 'test-kurulum-anahtari-123' })).surum, 1); await ok('POST', '/v1/kurulum', { anahtar: 'test-kurulum-anahtari-123' }); assert.equal((await ok('GET', '/v1/durum')).kurulu, true);
@@ -95,4 +118,4 @@ test('hız sınırı ve tarayıcı izinleri: çok yanlış giriş bekletir; izin
   let r = await call('GET', '/v1/durum', null, null, { Origin: 'https://localhost' }); assert.equal(r.h.get('access-control-allow-origin'), 'https://localhost'); r = await call('GET', '/v1/durum', null, null, { Origin: 'https://kotu.example' }); assert.equal(r.h.get('access-control-allow-origin'), null); r = await call('OPTIONS', '/v1/me', null, null, { Origin: 'https://localhost' }); assert.equal(r.s, 204);
   r = await fetch(API + '/v1/auth/login', { method: 'POST', body: '{bozuk' }); assert.equal(r.status, 400);
 });
-(async () => { let p = 0; if (CFG) T.length = 1; for (const [n, f] of T) { try { await f(); p++; console.log('PASS ', n); } catch (e) { console.log('FAIL ', n, '\n      ', String(e.message).split('\n')[0].slice(0, 400), (String(e.stack).match(/sunucu\.test\.cjs:\d+:\d+/) || [''])[0]); break; } } console.log(`\nToplam: ${T.length}  Geçti: ${p}`); process.exit(p === T.length ? 0 : 1); })();
+(async () => { let p = 0; if (CFG) T.length = 2; for (const [n, f] of T) { try { await f(); p++; console.log('PASS ', n); } catch (e) { console.log('FAIL ', n, '\n      ', String(e.message).split('\n')[0].slice(0, 400), (String(e.stack).match(/sunucu\.test\.cjs:\d+:\d+/) || [''])[0]); break; } } console.log(`\nToplam: ${T.length}  Geçti: ${p}`); process.exit(p === T.length ? 0 : 1); })();
