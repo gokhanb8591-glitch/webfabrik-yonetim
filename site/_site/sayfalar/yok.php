@@ -1,0 +1,1 @@
+<section class="blok ilk"><div class="ic"><div class="bas"><h1>Bu sayfa yok</h1><p>Adres değişmiş ya da yanlış yazılmış olabilir.</p></div><p class="dgl"><a class="dg koyu" href="/">Ana sayfaya gidin</a><a class="dg cizgi" href="/cozumler/">Çözümleri görün</a></p></div></section>

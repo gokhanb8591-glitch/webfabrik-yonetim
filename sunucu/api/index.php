@@ -5,6 +5,10 @@ declare(strict_types=1);
 
 require __DIR__ . '/src/cekirdek.php';
 require __DIR__ . '/src/uclar.php';
+require __DIR__ . '/src/giris.php';
+require __DIR__ . '/src/btt.php';
+require __DIR__ . '/src/site.php';
+require __DIR__ . '/src/yonetim.php';
 
 Wf::$metin = require __DIR__ . '/src/metin.php';
 
@@ -36,7 +40,7 @@ function tani(): array
     $p = Wf::$ayar['posta'] ?? []; $g = Wf::$gunluk;
     $satirlar = $g && is_file($g) ? array_slice(file($g, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [], -15) : [];
     return ['php' => PHP_VERSION, 'mail' => function_exists('mail'), 'openssl' => extension_loaded('openssl'), 'gonderen' => $p['gonderen'] ?? '', 'yoneticiler' => Wf::$ayar['yoneticiler'] ?? [],
-        'smtp' => empty($p['smtp']['host']) ? null : ['host' => $p['smtp']['host'], 'port' => (int) ($p['smtp']['port'] ?? 465), 'user' => $p['smtp']['user'] ?? ''], 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'gunluk' => $satirlar];
+        'smtp' => empty($p['smtp']['host']) ? null : ['host' => $p['smtp']['host'], 'port' => (int) ($p['smtp']['port'] ?? 465), 'user' => $p['smtp']['user'] ?? ''], 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'btt' => Wf::$ayar['btt_db']['name'] ?? null, 'giris' => ['google' => Wf::$ayar['google_istemciler'][0] ?? '', 'apple' => Wf::$ayar['apple']['servis'] ?? ''], 'gunluk' => $satirlar];
 }
 /** E-posta ayarını yazar ve yöneticiye deneme e-postası gönderir. smtpHost boşsa PHP mail() kullanılır. Şifre boş bırakılırsa eskisi kalır. */
 function posta_ayarla(string $yol): never
@@ -116,9 +120,11 @@ if ($kaynak !== '' && in_array($kaynak, Wf::$ayar['izinli_kaynaklar'] ?? [], tru
 if ($yontem === 'OPTIONS') { http_response_code(204); exit; }
 
 // Kurulum ve durum, tablolar olmadan da çalışır.
-if ($yol === '/v1/durum' && $yontem === 'GET') yanit(['surum' => WF_SURUM, 'ayar' => true, 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'zaman' => time() * 1000]);
+if ($yol === '/v1/durum' && $yontem === 'GET') { site_gecici_kaldir(); yanit(['surum' => WF_SURUM, 'ayar' => true, 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'zaman' => time() * 1000]); }
 if ($yol === '/v1/kurulum/tani' && $yontem === 'POST') { kurulum_sahibi(); yanit(['tani' => tani()]); }
 if ($yol === '/v1/kurulum/posta' && $yontem === 'POST') posta_ayarla($ayarYolu);
+if ($yol === '/v1/kurulum/btt' && $yontem === 'POST') btt_ayarla($ayarYolu);
+if ($yol === '/v1/kurulum/giris' && $yontem === 'POST') giris_ayarla($ayarYolu);
 if ($yol === '/v1/kurulum' && $yontem === 'POST') {
     $a = (string) (Wf::$ayar['kurulum_anahtari'] ?? '');
     if (strlen($a) < 16 || str_starts_with($a, 'BURAYA') || !hash_equals($a, (string) (govde()['anahtar'] ?? ''))) throw new Hata('hata.kurulum_anahtari', 403);
@@ -128,7 +134,13 @@ if ($yol === '/v1/kurulum' && $yontem === 'POST') {
 $rotalar = [
     ['POST', '#^/v1/auth/register$#', 'uc_kayit'],
     ['POST', '#^/v1/auth/login$#', 'uc_giris'],
+    // Google ve Apple ile giriş (src/giris.php)
+    ['GET', '#^/v1/auth/options$#', 'uc_giris_secenekleri'],
+    ['POST', '#^/v1/auth/google/start$#', 'uc_google_basla'],
     ['POST', '#^/v1/auth/google$#', 'uc_google'],
+    ['POST', '#^/v1/auth/apple/start$#', 'uc_apple_basla'],
+    ['POST', '#^/v1/auth/apple/return$#', 'uc_apple_donus'],
+    ['POST', '#^/v1/auth/apple$#', 'uc_apple'],
     ['POST', '#^/v1/auth/verify$#', 'uc_dogrula'],
     ['POST', '#^/v1/auth/verify/resend$#', 'uc_dogrula_yeniden'],
     ['POST', '#^/v1/auth/forgot$#', 'uc_unuttum'],
@@ -153,6 +165,51 @@ $rotalar = [
     ['POST', '#^/v1/admin/members/(\d+)/trial$#', 'uc_y_deneme'],
     ['POST', '#^/v1/admin/members/(\d+)/block$#', 'uc_y_engel'],
     ['GET', '#^/v1/admin/events$#', 'uc_y_hareketler'],
+    // Panel: yetkiler, yöneticiler, istatistik, lisans takibi, tahsilat, kayıtlar, sistem (src/yonetim.php)
+    ['GET', '#^/v1/admin/me$#', 'uc_y_ben'],
+    ['PUT', '#^/v1/admin/me/password$#', 'uc_y_sifre'],
+    ['POST', '#^/v1/admin/me/sessions/close$#', 'uc_y_oturum_kapat'],
+    ['GET', '#^/v1/admin/stats$#', 'uc_y_istatistik'],
+    ['POST', '#^/v1/admin/members$#', 'uc_y_uye_ekle'],
+    ['PUT', '#^/v1/admin/members/(\d+)$#', 'uc_y_uye_guncelle'],
+    ['PUT', '#^/v1/admin/members/(\d+)/note$#', 'uc_y_uye_not'],
+    ['POST', '#^/v1/admin/members/(\d+)/sessions/close$#', 'uc_y_uye_oturum_kapat'],
+    ['POST', '#^/v1/admin/members/(\d+)/reset$#', 'uc_y_uye_sifre_kodu'],
+    ['POST', '#^/v1/admin/members/(\d+)/verify$#', 'uc_y_uye_dogrula'],
+    ['GET', '#^/v1/admin/export/members$#', 'uc_y_uye_disa'],
+    ['GET', '#^/v1/admin/licences$#', 'uc_y_lisanslar'],
+    ['GET', '#^/v1/admin/payments$#', 'uc_y_odemeler'],
+    ['POST', '#^/v1/admin/payments$#', 'uc_y_odeme_ekle'],
+    ['DELETE', '#^/v1/admin/payments/(\d+)$#', 'uc_y_odeme_sil'],
+    ['GET', '#^/v1/admin/log$#', 'uc_y_kayitlar'],
+    ['GET', '#^/v1/admin/admins$#', 'uc_y_yoneticiler'],
+    ['POST', '#^/v1/admin/admins$#', 'uc_y_yonetici_ekle'],
+    ['PUT', '#^/v1/admin/admins/(\d+)$#', 'uc_y_yonetici_guncelle'],
+    ['DELETE', '#^/v1/admin/admins/(\d+)$#', 'uc_y_yonetici_kaldir'],
+    ['GET', '#^/v1/admin/vault$#', 'uc_y_kasa'],
+    ['PUT', '#^/v1/admin/vault$#', 'uc_y_kasa_yaz'],
+    ['DELETE', '#^/v1/admin/vault$#', 'uc_y_kasa_sil'],
+    ['POST', '#^/v1/admin/vault/log$#', 'uc_y_kasa_iz'],
+    ['GET', '#^/v1/admin/system$#', 'uc_y_sistem'],
+    ['POST', '#^/v1/admin/system/mail$#', 'uc_y_sistem_posta'],
+    // Web sitesi: içerik, görseller, mesajlar (src/site.php)
+    ['POST', '#^/v1/site/message$#', 'uc_mesaj'],
+    ['GET', '#^/v1/admin/site$#', 'uc_s_icerik'],
+    ['PUT', '#^/v1/admin/site/([a-z]+)$#', 'uc_s_kaydet'],
+    ['GET', '#^/v1/admin/site/([a-z]+)/history$#', 'uc_s_gecmis'],
+    ['POST', '#^/v1/admin/site/([a-z]+)/restore$#', 'uc_s_geri'],
+    ['GET', '#^/v1/admin/images$#', 'uc_s_gorseller'],
+    ['POST', '#^/v1/admin/images$#', 'uc_s_gorsel_yukle'],
+    ['DELETE', '#^/v1/admin/images/([0-9a-f-]+\.(?:webp|png|jpg))$#', 'uc_s_gorsel_sil'],
+    ['GET', '#^/v1/admin/messages$#', 'uc_s_mesajlar'],
+    ['PUT', '#^/v1/admin/messages/(\d+)$#', 'uc_s_mesaj_guncelle'],
+    ['DELETE', '#^/v1/admin/messages/(\d+)$#', 'uc_s_mesaj_sil'],
+    // Bulut Taktik Tahtam: hesaba yedekleme (src/btt.php)
+    ['GET', '#^/btt/v1/backup$#', 'uc_btt_durum'],
+    ['POST', '#^/btt/v1/backup$#', 'uc_btt_ac'],
+    ['DELETE', '#^/btt/v1/backup$#', 'uc_btt_kapat'],
+    ['GET', '#^/btt/v1/records$#', 'uc_btt_cek'],
+    ['POST', '#^/btt/v1/records$#', 'uc_btt_yaz'],
 ];
 $yolVar = false;
 foreach ($rotalar as [$y, $desen, $islev]) {

@@ -228,10 +228,17 @@ function giris_sart(): array
     Wf::$oturum = $o;
     return Wf::$uye = $u;
 }
-function yonetici_sart(): array
+/** Yöneticiyi doğrular. Yetki adları verilirse en az biri gerekir; superadmin hepsini yapar (bkz. src/yonetim.php). */
+function yonetici_sart(string ...$yetki): array
 {
-    $u = giris_sart();
-    if (!$u['is_admin']) throw new Hata('hata.yetki', 403);
+    $u = giris_sart(); $y = yetkiler($u);
+    if (!$y['admin'] || ($yetki && !$y['super'] && !array_intersect($yetki, $y['perms']))) throw new Hata('hata.yetki', 403);
+    return $u + ['super' => $y['super'], 'perms' => $y['perms']];
+}
+function super_sart(): array
+{
+    $u = yonetici_sart();
+    if (!$u['super']) throw new Hata('hata.super', 403);
     return $u;
 }
 /** Yeni oturum açar. Uygulamanın cihaz sınırı aşılırsa en eski cihazın oturumları kapanır. */
@@ -254,11 +261,10 @@ function oturum_ac(array $uye): string
     }
     return $b;
 }
-/** Yönetici e-postasıyla doğrulanmış hesap yönetici olur. */
+/** Ayar dosyasındaki yönetici e-postaları ile panelden yetki verilen hesaplar, e-postaları doğrulanınca yönetici olur. */
 function yonetici_guncelle(array &$uye): void
 {
-    $liste = array_map('mb_strtolower', Wf::$ayar['yoneticiler'] ?? []);
-    $ol = $uye['email_verified'] && in_array(mb_strtolower($uye['email']), $liste, true) ? 1 : 0;
+    $ol = yetkiler($uye)['admin'] ? 1 : 0;
     if ((int) $uye['is_admin'] !== $ol) { Wf::q('UPDATE users SET is_admin = ? WHERE id = ?', [$ol, $uye['id']]); $uye['is_admin'] = $ol; }
 }
 function uye_gorunum(array $u): array
@@ -268,7 +274,7 @@ function uye_gorunum(array $u): array
     if (trim((string) $u['name']) === '' || trim((string) $u['club']) === '' || trim((string) $u['city']) === '') $eksik[] = 'profile';
     if (!$u['kvkk_at']) $eksik[] = 'kvkk';
     return ['id' => (int) $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'club' => $u['club'], 'city' => $u['city'], 'role' => $u['role'], 'phone' => $u['phone'],
-        'emailVerified' => (bool) $u['email_verified'], 'kvkk' => (bool) $u['kvkk_at'], 'isAdmin' => (bool) $u['is_admin'], 'blocked' => (bool) $u['blocked'], 'createdAt' => ms($u['created']), 'needs' => $eksik];
+        'emailVerified' => (bool) $u['email_verified'], 'kvkk' => (bool) $u['kvkk_at'], 'isAdmin' => (bool) $u['is_admin'], 'hasPassword' => (bool) $u['pass_hash'], 'blocked' => (bool) $u['blocked'], 'createdAt' => ms($u['created']), 'needs' => $eksik];
 }
 function hareket(string $tur, ?int $uyeId, ?int $uygId, string $metin = ''): void
 {

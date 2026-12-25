@@ -49,3 +49,14 @@ Uygulama `https://webfabrik.com.tr/api` adresindeki WebFabrik merkezine bağlan�
 - Altyapı bilgileri (hosting, veritabanı şifreleri, ek satırlar) sunucuya gönderilmez; yalnız telefonda şifreli durur ve yedek dosyasına girer.
 - Üyeler elle eklenmez; uygulamalara üye olanlar kendiliğinden görünür.
 - Test: `tests/ui.cjs` gerçek API'ye karşı çalışır (başlıktaki açıklamaya bak).
+
+## Web sitesi ve web yönetim paneli
+
+- `site/`: `public_html` köküne çıkan vitrin site (PHP, derleme yok). Sayfalar `site/_site/` altındadır, dışarıya kapalıdır.
+- `site/yonetim/`: web paneli (`https://ALANADI/yonetim/`). Telefondaki uygulamayla aynı API'yi ve aynı yönetici hesabını kullanır. Ekranlar: `panel.js` (giriş, özet), `yonetim.js` (üyeler, lisanslar, tahsilat, kayıtlar, yöneticiler, sistem), `site.js`, `kasa.js`.
+- Yetkiler: `sunucu/api/src/yonetim.php`. Ayar dosyasındaki `yoneticiler` ana superadmindir, panelden düşürülemez; diğer yöneticiler panelden eklenir ve seçilen yetkileri kullanır.
+- Şifre kasası tarayıcıda, kasa şifresinden türetilen anahtarla şifrelenir; sunucuda yalnız şifreli metin durur. Kasa şifresi unutulursa kayıtlar açılamaz. Telefondaki altyapı bilgileri, uygulamanın yedek dosyasıyla aktarılır.
+- `sunucu/api/src/site-sema.php`: panelden düzenlenebilen alanlar. Buraya eklenen alan panelde kendiliğinden çıkar. İlk içerik `site-varsayilan.php` dosyasındadır; kaydedilen içerik veritabanında durur, yeni zip atınca silinmez.
+- `site-kaynak/ekranlar.mjs`: sektör örnek ekranlarını üretir.
+- Paket: `sunucu/paketle.sh CIKTI.zip`
+- Testler: `tests/site.test.cjs` (API ve sayfalar), `tests/yonetim.test.cjs` (yetkiler, kasa, tahsilat), ardından `tests/panel.cjs` (tarayıcı).
