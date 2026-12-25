@@ -1,7 +1,7 @@
 /* WebFabrik Yönetim ekranları: özet, uygulamalar, üyeler, ayarlar. Veri işleri data.js içindedir. */
 (function () {
   'use strict';
-  const D = window.wfData, root = document.getElementById('app'), VERSION = '0.5.0';
+  const D = window.wfData, root = document.getElementById('app'), VERSION = '0.6.0';
   const $ = (q, el) => (el || document).querySelector(q), $$ = (q, el) => [...(el || document).querySelectorAll(q)];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const day = t => new Date(t).toLocaleDateString(WF_LOCALE, { day: 'numeric', month: 'long', year: 'numeric' }), stamp = t => new Date(t).toLocaleString(WF_LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -9,7 +9,7 @@
   const ICONS = {
     home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>', apps: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
     people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2.2.7 3.5 2.6 3.5 5.5"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.500v2.5M3 12h2.5M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>',
-    plus: '<path d="M12 5v14M5 12h14"/>', eye: '<path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', sync: '<path d="M20 12a8 8 0 0 1-14.300 4.900M4 12a8 8 0 0 1 14.300-4.900"/><path d="M18.500 3v4.500H14M5.500 21v-4.500H10"/>', back: '<path d="M14 6l-6 6 6 6"/>', next: '<path d="M10 6l6 6-6 6"/>'
+    plus: '<path d="M12 5v14M5 12h14"/>', eye: '<path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.500" r="3.500"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', sync: '<path d="M20 12a8 8 0 0 1-14.300 4.900M4 12a8 8 0 0 1 14.300-4.900"/><path d="M18.500 3v4.500H14M5.500 21v-4.500H10"/>', back: '<path d="M14 6l-6 6 6 6"/>', next: '<path d="M10 6l6 6-6 6"/>'
   };
   const ic = n => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
   const STATUS = { licensed: [tr("lisansli"), 'ok'], trial: [tr("denemede"), 'try'], expired: [tr("suresi_doldu"), 'old'], blocked: [tr("engelli"), 'bad'], none: [tr("kayitli"), 'no'] };
@@ -20,7 +20,7 @@
   // ---------- Ortak ----------
   let toastT;
   function toast(m) { let t = $('.ts'); if (!t) { t = document.createElement('div'); t.className = 'ts'; t.setAttribute('role', 'status'); document.body.append(t); } t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
-  function closeSheet() { const b = $('.bk'); if (b) b.remove(); }
+  function closeSheet() { wfFoto.close(); const b = $('.bk'); if (b) b.remove(); }
   function sheet(title, html, footer) {
     closeSheet(); const b = document.createElement('div'); b.className = 'bk';
     b.innerHTML = `<div class="sh" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="shh"><h2>${esc(title)}</h2><button type="button" class="ib" data-x aria-label="${tr("kapat")}">${ic('x')}</button></div><div class="shb">${html}</div>${footer ? `<div class="shf">${footer}</div>` : ''}</div>`;
@@ -29,6 +29,16 @@
   function confirmBox(title, text, yes, ok) { const s = sheet(title, `<p class="tx">${esc(text)}</p>`, `<button type="button" class="btn g" data-no>${tr("vazgec")}</button><button type="button" class="btn d" data-yes>${esc(yes)}</button>`); $('[data-no]', s).onclick = closeSheet; $('[data-yes]', s).onclick = () => { closeSheet(); ok(); }; }
   const field = (label, key, val, attr) => `<label class="fd"><span>${label}</span><input data-k="${key}" value="${esc(val)}" ${attr || ''}></label>`;
   const read = s => { const o = {}; $$('[data-k]', s).forEach(i => { o[i.dataset.k] = i.value.trim(); }); return o; };
+
+  // ---------- Fotoğraftan doldurma ----------
+  const photoBox = () => `<div class="fbx"><button type="button" class="btn" data-foto>${ic('cam')} ${tr("foto_doldur")}</button><p class="nt">${tr("foto_doldur_notu")}</p></div>`;
+  /** Formdaki düğmeyi kameraya bağlar. inputs: { alan anahtarı: giriş kutusu }; addRow yalnız ek satırı olan formda verilir. */
+  function photoFill(s, kind, inputs, labels, addRow) {
+    $('[data-foto]', s).onclick = () => wfFoto.open({ kind, rows: !!addRow, toast, fields: Object.keys(inputs).map(k => ({ k, label: labels[k], secret: k === 'dbPass', cur: inputs[k].value })), done: res => {
+      for (const r of res) { if (r.to === 'row') { if (!addRow(r)) { toast(tr("en_fazla_40_satir")); return; } } else { const i = inputs[r.to]; i.value = r.to === 'dbPass' ? r.value : r.value.trim(); if (i.maxLength > 0) i.value = i.value.slice(0, i.maxLength); } }
+      toast(tr("forma_yazildi"));
+    } });
+  }
 
   // ---------- Yedek ----------
   const NATIVE = () => { const c = window.Capacitor; return c && c.isNativePlatform && c.isNativePlatform() && c.Plugins && c.Plugins.Filesystem && c.Plugins.Share ? c.Plugins : null; };
@@ -81,7 +91,7 @@
   const start = () => D.hasPin() ? (D.locked() ? lockScreen() : enterApp()) : pinSetup(enterApp);
   // Uygulama 60 saniyeden uzun arka planda kalırsa yeniden PIN ister.
   let hiddenAt = 0;
-  document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 60000 && !D.locked()) D.lock().then(lockScreen); else if (hiddenAt && Date.now() - hiddenAt > 20000 && !D.locked()) refresh(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 60000 && !D.locked() && !wfFoto.picking()) D.lock().then(lockScreen); else if (hiddenAt && Date.now() - hiddenAt > 20000 && !D.locked()) refresh(true); });
 
   // ---------- Sunucu oturumu ----------
   let syncing = false;
@@ -165,9 +175,10 @@
   }
   function appForm(id) {
     const a = id ? D.app(id) : { name: '', pkg: '', playUrl: '', iosUrl: '', trialHours: 24, prices: {} }, p = a.prices || {};
-    const s = sheet(id ? tr("uygulamayi_duzenle") : tr("uygulama_ekle"), `${field(tr("uygulama_adi"), 'name', a.name, 'maxlength="60"')}${field(tr("paket_adi"), 'pkg', a.pkg, `maxlength="120" placeholder="${tr("com_ornek_uygulama")}" autocapitalize="none"`)}${field(tr("play_store_baglantisi"), 'playUrl', a.playUrl, `maxlength="300" inputmode="url" placeholder="${tr("https_play_google_com_store_apps")}" autocapitalize="none"`)}${field(tr("app_store_baglantisi"), 'iosUrl', a.iosUrl, `maxlength="300" inputmode="url" placeholder="${tr("https_apps_apple_com_app")}" autocapitalize="none"`)}${field(tr("ucretsiz_deneme_suresi_saat"), 'trialHours', a.trialHours, 'inputmode="numeric" maxlength="4"')}\n<h3>${tr("lisans_fiyatlari_tl")}</h3><p class="nt">${tr("yalniz_kayit_icindir_magazada_gecerli_fiyati")}</p><div class="pr">${D.PLANS.map(q => `<label class="fd"><span>${q[1]}</span><input data-p="${q[0]}" inputmode="numeric" maxlength="7" value="${esc(p[q[0]] ?? '')}"></label>`).join('')}</div>${id ? `<button type="button" class="btn g wide" data-toinf>${tr("altyapi_bilgileri")}</button><button type="button" class="btn d wide" data-del>${tr("uygulamayi_sil")}</button>` : `<p class="nt">${tr("altyapi_sonra_notu")}</p>`}`, `<button type="button" class="btn g" data-no>${tr("vazgec")}</button><button type="button" class="btn" data-ok>${tr("kaydet")}</button>`);
+    const s = sheet(id ? tr("uygulamayi_duzenle") : tr("uygulama_ekle"), `${photoBox()}${field(tr("uygulama_adi"), 'name', a.name, 'maxlength="60"')}${field(tr("paket_adi"), 'pkg', a.pkg, `maxlength="120" placeholder="${tr("com_ornek_uygulama")}" autocapitalize="none"`)}${field(tr("play_store_baglantisi"), 'playUrl', a.playUrl, `maxlength="300" inputmode="url" placeholder="${tr("https_play_google_com_store_apps")}" autocapitalize="none"`)}${field(tr("app_store_baglantisi"), 'iosUrl', a.iosUrl, `maxlength="300" inputmode="url" placeholder="${tr("https_apps_apple_com_app")}" autocapitalize="none"`)}${field(tr("ucretsiz_deneme_suresi_saat"), 'trialHours', a.trialHours, 'inputmode="numeric" maxlength="4"')}\n<h3>${tr("lisans_fiyatlari_tl")}</h3><p class="nt">${tr("yalniz_kayit_icindir_magazada_gecerli_fiyati")}</p><div class="pr">${D.PLANS.map(q => `<label class="fd"><span>${q[1]}</span><input data-p="${q[0]}" inputmode="numeric" maxlength="7" value="${esc(p[q[0]] ?? '')}"></label>`).join('')}</div>${id ? `<button type="button" class="btn g wide" data-toinf>${tr("altyapi_bilgileri")}</button><button type="button" class="btn d wide" data-del>${tr("uygulamayi_sil")}</button>` : `<p class="nt">${tr("altyapi_sonra_notu")}</p>`}`, `<button type="button" class="btn g" data-no>${tr("vazgec")}</button><button type="button" class="btn" data-ok>${tr("kaydet")}</button>`);
     $('[data-no]', s).onclick = closeSheet;
     $('[data-ok]', s).onclick = () => { const o = read(s); if (o.name.length < 2) return toast(tr("uygulamanin_adini_yaz")); const h = parseInt(o.trialHours, 10); o.trialHours = h > 0 && h <= 8760 ? h : 24; o.prices = {}; $$('[data-p]', s).forEach(i => { const n = parseInt(i.value, 10); if (n > 0) o.prices[i.dataset.p] = n; }); if (id) o.id = id; const ok = $('[data-ok]', s); ok.disabled = true; act(D.saveApp(o), r => { closeSheet(); render(); toast(tr("uygulama_kaydedildi")); if (!id) infraForm(r.id); }, () => { ok.disabled = false; }); };
+    const names = { name: tr("uygulama_adi"), pkg: tr("paket_adi"), playUrl: tr("play_store_baglantisi"), iosUrl: tr("app_store_baglantisi"), trialHours: tr("ucretsiz_deneme_suresi_saat") }, inputs = {}; Object.keys(names).forEach(k => { inputs[k] = $(`[data-k=${k}]`, s); }); D.PLANS.forEach(q => { inputs['p:' + q[0]] = $(`[data-p=${q[0]}]`, s); names['p:' + q[0]] = q[1]; }); photoFill(s, 'app', inputs, names);
     const ti = $('[data-toinf]', s); if (ti) ti.onclick = () => infraForm(id);
     const del = $('[data-del]', s); if (del) del.onclick = () => confirmBox(tr("uygulamayi_sil"), tr("ve_bu_uygulamaya_ait_deneme_ile", a.name), tr("sil"), () => act(D.removeApp(id), () => { render(); toast(tr("uygulama_silindi")); }));
   }
@@ -176,8 +187,10 @@
     const a = D.app(id), inf = a.infra || {};
     const tools = rm => `<button type="button" class="ib" data-eye aria-label="${tr("goster_ya_da_gizle")}">${ic('eye')}</button><button type="button" class="ib" data-cp aria-label="${tr("kopyala")}">${ic('copy')}</button>${rm ? `<button type="button" class="ib" data-rm aria-label="${tr("satiri_sil")}">${ic('x')}</button>` : ''}`;
     const rowHtml = r => `<div class="ir" data-row><input data-rl maxlength="60" autocomplete="off" aria-label="${tr("satir_basligi")}" placeholder="${tr("satir_basligi_ornek")}" value="${esc(r.label || '')}"><div class="iv"><input data-rv type="${r.secret ? 'password' : 'text'}" maxlength="500" autocomplete="off" autocapitalize="none" aria-label="${tr("satir_degeri")}" placeholder="${tr("satir_degeri")}" value="${esc(r.value || '')}">${tools(true)}</div><label class="ck"><input type="checkbox" data-rs ${r.secret ? 'checked' : ''}><span>${tr("gizli_alan")}</span></label></div>`;
-    const s = sheet(tr("altyapi_baslik", a.name), `<p class="nt">${tr("altyapi_notu")}</p>${[['hosting', tr("hosting_sirketi"), ''], ['domain', tr("alan_adi"), 'inputmode="url" autocapitalize="none" placeholder="ornek.com"'], ['dbName', tr("veritabani_adi"), 'autocapitalize="none"'], ['dbUser', tr("veritabani_kullanici_adi"), 'autocapitalize="none"']].map(f => `<label class="fd"><span>${f[1]}</span><input data-i="${f[0]}" maxlength="200" autocomplete="off" value="${esc(inf[f[0]] || '')}" ${f[2]}></label>`).join('')}<div class="fd"><span id="dbp">${tr("veritabani_sifresi")}</span><div class="iv"><input data-i="dbPass" type="password" maxlength="300" autocomplete="off" autocapitalize="none" aria-labelledby="dbp" value="${esc(inf.dbPass || '')}">${tools(false)}</div></div>
+    const s = sheet(tr("altyapi_baslik", a.name), `${photoBox()}<p class="nt">${tr("altyapi_notu")}</p>${[['hosting', tr("hosting_sirketi"), ''], ['domain', tr("alan_adi"), 'inputmode="url" autocapitalize="none" placeholder="ornek.com"'], ['dbName', tr("veritabani_adi"), 'autocapitalize="none"'], ['dbUser', tr("veritabani_kullanici_adi"), 'autocapitalize="none"']].map(f => `<label class="fd"><span>${f[1]}</span><input data-i="${f[0]}" maxlength="200" autocomplete="off" value="${esc(inf[f[0]] || '')}" ${f[2]}></label>`).join('')}<div class="fd"><span id="dbp">${tr("veritabani_sifresi")}</span><div class="iv"><input data-i="dbPass" type="password" maxlength="300" autocomplete="off" autocapitalize="none" aria-labelledby="dbp" value="${esc(inf.dbPass || '')}">${tools(false)}</div></div>
 <h3>${tr("ek_satirlar")}</h3><p class="nt">${tr("ek_satirlar_notu")}</p><div data-rows>${(inf.rows || []).map(rowHtml).join('')}</div><button type="button" class="btn g" data-addrow>${ic('plus')} ${tr("satir_ekle")}</button>`, `<button type="button" class="btn g" data-no>${tr("vazgec")}</button><button type="button" class="btn" data-ok>${tr("kaydet")}</button>`);
+    const inputs = {}; $$('[data-i]', s).forEach(i => { inputs[i.dataset.i] = i; });
+    photoFill(s, 'infra', inputs, { hosting: tr("hosting_sirketi"), domain: tr("alan_adi"), dbName: tr("veritabani_adi"), dbUser: tr("veritabani_kullanici_adi"), dbPass: tr("veritabani_sifresi") }, r => { if ($$('[data-row]', s).length >= 40) return false; $('[data-rows]', s).insertAdjacentHTML('beforeend', rowHtml(r)); return true; });
     // Göster/gizle, kopyala, satır sil: tek dinleyici (sonradan eklenen satırlar için de geçerli)
     $('.shb', s).addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return; const inp = b.closest('.iv') && $('input', b.closest('.iv'));
@@ -234,7 +247,7 @@
   }
 
   // Telefonun geri tuşu: açık pencereyi kapatır, yoksa özete döner, özetteyse uygulamadan çıkar.
-  window.wfBack = () => { if ($('.bk')) { closeSheet(); return true; } if (D.locked() || !D.isAdmin()) return false; if (V.tab !== 'home') { V.tab = 'home'; render(); return true; } return false; };
+  window.wfBack = () => { if (wfFoto.isOpen()) { wfFoto.close(); return true; } if ($('.bk')) { closeSheet(); return true; } if (D.locked() || !D.isAdmin()) return false; if (V.tab !== 'home') { V.tab = 'home'; render(); return true; } return false; };
   const cap = window.Capacitor, capApp = cap && cap.Plugins && cap.Plugins.App;
   if (capApp && cap.isNativePlatform && cap.isNativePlatform()) capApp.addListener('backButton', () => { if (!window.wfBack()) capApp.exitApp(); });
   start();

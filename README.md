@@ -19,6 +19,14 @@ Veritabanı henüz bağlı değil. Uygulamalar, üyeler, deneme ve lisans kayıt
 
 Henüz olmayanlar: gerçek üyelerin gelmesi, mağaza ödemelerinin işlenmesi, bildirimler, yönetici girişi.
 
+## Fotoğraftan bilgi girişi (0.6.0)
+
+Altyapı ve uygulama formlarının başındaki düğme uygulama içi kamerayı açar (galeriden resim de seçilebilir); yazılar okunur, alanlara dağıtılır, kontrol ekranında düzeltilir ve forma yazılır. Kaydet'e basılmadan bir şey saklanmaz.
+
+- Okuma telefonun içindedir (`YaziOkuPlugin.java`, ML Kit Latin modeli APK'nın içinde). Fotoğraf dosyaya yazılmaz ve gönderilmez; kitaplığın kullanım istatistiği göndericisi `AndroidManifest.xml` içinde kaldırılmıştır.
+- `www/js/oku.js`: okunan satırları alanlara dağıtır (test: `node tests/oku.test.cjs`). `www/js/foto.js`: kamera ve kontrol ekranı (test: `tests/foto.cjs`).
+- Öykünücüde denemek için: `./gradlew assembleDebug -Pabi=x86_64`.
+
 ## Yapı
 
 | Yer | Ne |
