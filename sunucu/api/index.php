@@ -6,6 +6,7 @@ declare(strict_types=1);
 require __DIR__ . '/src/cekirdek.php';
 require __DIR__ . '/src/uclar.php';
 require __DIR__ . '/src/btt.php';
+require __DIR__ . '/src/site.php';
 
 Wf::$metin = require __DIR__ . '/src/metin.php';
 
@@ -117,7 +118,7 @@ if ($kaynak !== '' && in_array($kaynak, Wf::$ayar['izinli_kaynaklar'] ?? [], tru
 if ($yontem === 'OPTIONS') { http_response_code(204); exit; }
 
 // Kurulum ve durum, tablolar olmadan da çalışır.
-if ($yol === '/v1/durum' && $yontem === 'GET') yanit(['surum' => WF_SURUM, 'ayar' => true, 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'zaman' => time() * 1000]);
+if ($yol === '/v1/durum' && $yontem === 'GET') { site_gecici_kaldir(); yanit(['surum' => WF_SURUM, 'ayar' => true, 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'zaman' => time() * 1000]); }
 if ($yol === '/v1/kurulum/tani' && $yontem === 'POST') { kurulum_sahibi(); yanit(['tani' => tani()]); }
 if ($yol === '/v1/kurulum/posta' && $yontem === 'POST') posta_ayarla($ayarYolu);
 if ($yol === '/v1/kurulum/btt' && $yontem === 'POST') btt_ayarla($ayarYolu);
@@ -155,6 +156,18 @@ $rotalar = [
     ['POST', '#^/v1/admin/members/(\d+)/trial$#', 'uc_y_deneme'],
     ['POST', '#^/v1/admin/members/(\d+)/block$#', 'uc_y_engel'],
     ['GET', '#^/v1/admin/events$#', 'uc_y_hareketler'],
+    // Web sitesi: içerik, görseller, mesajlar (src/site.php)
+    ['POST', '#^/v1/site/message$#', 'uc_mesaj'],
+    ['GET', '#^/v1/admin/site$#', 'uc_s_icerik'],
+    ['PUT', '#^/v1/admin/site/([a-z]+)$#', 'uc_s_kaydet'],
+    ['GET', '#^/v1/admin/site/([a-z]+)/history$#', 'uc_s_gecmis'],
+    ['POST', '#^/v1/admin/site/([a-z]+)/restore$#', 'uc_s_geri'],
+    ['GET', '#^/v1/admin/images$#', 'uc_s_gorseller'],
+    ['POST', '#^/v1/admin/images$#', 'uc_s_gorsel_yukle'],
+    ['DELETE', '#^/v1/admin/images/([0-9a-f-]+\.(?:webp|png|jpg))$#', 'uc_s_gorsel_sil'],
+    ['GET', '#^/v1/admin/messages$#', 'uc_s_mesajlar'],
+    ['PUT', '#^/v1/admin/messages/(\d+)$#', 'uc_s_mesaj_guncelle'],
+    ['DELETE', '#^/v1/admin/messages/(\d+)$#', 'uc_s_mesaj_sil'],
     // Bulut Taktik Tahtam: hesaba yedekleme (src/btt.php)
     ['GET', '#^/btt/v1/backup$#', 'uc_btt_durum'],
     ['POST', '#^/btt/v1/backup$#', 'uc_btt_ac'],

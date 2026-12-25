@@ -24,6 +24,13 @@ Ayar dosyasını elle hazırlamak istersen örneği `sunucu/ayar/config.ornek.ph
 Bu adım yapılana kadar uygulama eskisi gibi yalnız telefonda çalışır. Üye başına sınır 200 MB'tır (ayarda `btt_kota`, bayt). Üye hesabını ya da yedeğini silince kayıtları bu veritabanından da silinir; silinemezse hesap da silinmez ve hata döner.
 cPanel yedeğine yeni veritabanını da ekle.
 
+## Web sitesi ve yönetim paneli
+
+1. `sunucu/paketle.sh` ile üretilen zip'i `public_html` içine yükle, **Extract / Çıkart** de, var olan dosyaların üzerine yazılmasını onayla. Pakette ayar dosyası yoktur; `webfabrik-ayar` klasörü ve veritabanı değişmez.
+2. `https://ALANADI/yonetim/` adresini aç, telefondaki uygulamanın e-posta ve şifresiyle gir. Site tabloları kendiliğinden kurulur; kurulumdan kalan geçici "Sitemiz hazırlanıyor" sayfası da bu açılışta kalkar.
+
+Yüklenen görseller `public_html/medya/` klasöründe durur; dosya yedeğine ekle.
+
 ## Güvenlik notları
 
 - Şifreler yalnız `config.php` içinde durur; bu dosya web'den erişilemeyen klasördedir.

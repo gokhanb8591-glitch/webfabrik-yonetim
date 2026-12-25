@@ -1,0 +1,5 @@
+# Yüklenen görseller: yalnız resim verilir, kod çalışmaz.
+Options -Indexes -ExecCGI
+<FilesMatch "\.(?!(webp|png|jpe?g)$)[^.]+$">
+Require all denied
+</FilesMatch>
