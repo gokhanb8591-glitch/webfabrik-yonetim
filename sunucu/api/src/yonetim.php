@@ -204,6 +204,7 @@ function uc_y_uye(int $id): never
     $m = uyeler_gorunum([$u])[0] + ['admin' => $r['root'] || (bool) Wf::q('SELECT 1 FROM admin_roles WHERE user_id = ?', [$id])->fetch(), 'google' => (bool) $u['google_sub'], 'apple' => (bool) Wf::q('SELECT 1 FROM apple_logins WHERE user_id = ?', [$id])->fetch(), 'verifiedAt' => ms($u['email_verified']), 'kvkkAt' => ms($u['kvkk_at'])];
     $ek = ['events' => hareket_listesi('e.user_id = ?', [$id], ' LIMIT 100')];
     if (yetkili($ben, 'uye')) $ek += ['note' => (string) (Wf::q('SELECT note FROM member_notes WHERE user_id = ?', [$id])->fetchColumn() ?: ''), 'sessions' => oturumlar($id), 'backup' => uye_yedegi($u)];
+    if (yetkili($ben, 'lisans')) $ek += ['siteKeys' => uye_anahtarlari($id)];
     if (yetkili($ben, 'odeme')) $ek += ['payments' => odeme_listesi('o.user_id = ?', [$id], ' LIMIT 100')];
     yanit(['member' => $m] + $ek);
 }

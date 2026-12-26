@@ -115,8 +115,8 @@ function uye_sil(int $id): void
 {
     // Önce uygulama verisi: silinemezse hata döner ve hesap kalır; böylece "silindi" denip sunucuda veri bırakılmaz.
     if (Btt::var()) btt_sil($id);
-    giris_kur(); yonetim_kur();
-    foreach (['sessions', 'codes', 'access', 'apple_logins', 'admin_roles', 'member_notes'] as $t) Wf::q("DELETE FROM $t WHERE user_id = ?", [$id]);
+    giris_kur(); yonetim_kur(); lisans_kur();
+    foreach (['sessions', 'codes', 'access', 'apple_logins', 'admin_roles', 'member_notes', 'site_keys'] as $t) Wf::q("DELETE FROM $t WHERE user_id = ?", [$id]);
     foreach (['events', 'payments'] as $t) Wf::q("UPDATE $t SET user_id = NULL WHERE user_id = ?", [$id]);
     Wf::q('DELETE FROM users WHERE id = ?', [$id]);
     hareket('delete', null, null);
@@ -140,6 +140,7 @@ function uc_erisim(string $slug): never
 function uc_basla(string $slug): never
 {
     $u = giris_sart(); $a = uygulama_bul($slug); $e = erisim((int) $u['id'], (int) $a['id']);
+    if (site_urunu((int) $a['id'])) throw new Hata('hata.uygulama', 404);     // site ürünlerinin süresini yalnız yönetici açar
     $gor = uye_gorunum($u); $neden = null;
     if (!$e && !$u['blocked']) {
         if ($gor['needs']) $neden = 'needs';
@@ -194,11 +195,12 @@ function uygulama_alanlari(): array
 }
 function uc_y_uygulama_ekle(): never
 {
-    yonetici_sart('uygulama');
+    yonetici_sart('uygulama'); lisans_kur();
     $slug = strtolower(alan('slug', 40));
     if (!preg_match('/^[a-z][a-z0-9-]{1,38}$/', $slug)) throw new Hata('hata.alan', 400, ['slug']);
     if (Wf::q('SELECT id FROM apps WHERE slug = ?', [$slug])->fetch()) throw new Hata('hata.kisa_ad_kayitli', 409);
     Wf::q('INSERT INTO apps (name, package, play_url, ios_url, trial_hours, prices, max_devices, min_version, slug, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...uygulama_alanlari(), $slug, simdi()]);
+    site_urunu_yaz((int) uygulama_bul($slug)['id']);
     iz('app.add', 'app', (int) uygulama_bul($slug)['id'], $slug);
     yanit(['app' => uygulama_gorunum(uygulama_bul($slug), true)], 201);
 }
@@ -208,14 +210,15 @@ function uc_y_uygulama_guncelle(int $id): never
     $a = Wf::q('SELECT * FROM apps WHERE id = ?', [$id])->fetch();
     if (!$a) throw new Hata('hata.uygulama', 404);
     Wf::q('UPDATE apps SET name = ?, package = ?, play_url = ?, ios_url = ?, trial_hours = ?, prices = ?, max_devices = ?, min_version = ? WHERE id = ?', [...uygulama_alanlari(), $id]);
+    site_urunu_yaz($id);
     iz('app.edit', 'app', $id);
     yanit(['app' => uygulama_gorunum(uygulama_bul($a['slug']), true)]);
 }
 function uc_y_uygulama_sil(int $id): never
 {
-    yonetici_sart('uygulama');
+    yonetici_sart('uygulama'); lisans_kur();
     $slug = (string) Wf::q('SELECT slug FROM apps WHERE id = ?', [$id])->fetchColumn();
-    foreach (['access', 'trial_devices'] as $t) Wf::q("DELETE FROM $t WHERE app_id = ?", [$id]);
+    foreach (['access', 'trial_devices', 'site_keys', 'site_apps'] as $t) Wf::q("DELETE FROM $t WHERE app_id = ?", [$id]);
     Wf::q('DELETE FROM apps WHERE id = ?', [$id]);
     iz('app.delete', 'app', $id, $slug);
     yanit();
@@ -237,20 +240,23 @@ function uc_y_lisans(int $id): never
 {
     $ben = yonetici_sart('lisans'); $u = uye_bul($id); $a = uygulama_id_al(); $g = govde();
     $e = erisim($id, (int) $a['id']); $suruyor = $e && gelecekte($e['lic_end']);
-    if (!empty($g['until'])) {
+    if (($g['plan'] ?? '') === 'life') {
+        if (!site_urunu((int) $a['id'])) throw new Hata('hata.alan', 400, ['plan']);
+        $bitis = SURESIZ; $plan = 'life';
+    } elseif (!empty($g['until'])) {
         $bitis = gmdate('Y-m-d H:i:s', intdiv((int) $g['until'], 1000)); $plan = 'custom';
         if (!gelecekte($bitis)) throw new Hata('hata.alan', 400, ['until']);
     } else {
         $plan = (string) ($g['plan'] ?? '');
         if (!isset(PLANLAR[$plan])) throw new Hata('hata.alan', 400, ['plan']);
-        $bitis = sonra(PLANLAR[$plan] * 86400, $suruyor ? $e['lic_end'] : null);
+        $bitis = sonra(PLANLAR[$plan] * 86400, $suruyor && $e['plan'] !== 'life' ? $e['lic_end'] : null);     // süresizden süreliye geçince süre bugün başlar
     }
     $odeme = !empty($g['payment']) ? odeme_alanlari($g['payment']) : null;
     if ($odeme && !yetkili($ben, 'odeme')) throw new Hata('hata.yetki', 403);
     Wf::q('INSERT INTO access (user_id, app_id, lic_end, plan, source, updated) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE lic_end = VALUES(lic_end), plan = VALUES(plan), source = VALUES(source), updated = VALUES(updated)', [$id, $a['id'], $bitis, $plan, 'manual', simdi()]);
     hareket($suruyor ? 'extend' : 'grant', $id, (int) $a['id'], $plan);
     if ($odeme) odeme_yaz($odeme, $id, (int) $a['id'], $plan, (int) $ben['id']);
-    iz($suruyor ? 'lic.extend' : 'lic.grant', 'member', $id, $a['name'] . ', bitiş ' . gmdate('d.m.Y', strtotime($bitis . ' UTC') + 10800));
+    iz($suruyor ? 'lic.extend' : 'lic.grant', 'member', $id, $a['name'] . ($plan === 'life' ? ', süresiz' : ', bitiş ' . gmdate('d.m.Y', strtotime($bitis . ' UTC') + 10800)));
     yanit(['access' => erisim_gorunum($u, $a, erisim($id, (int) $a['id']))]);
 }
 function uc_y_iptal(int $id): never
