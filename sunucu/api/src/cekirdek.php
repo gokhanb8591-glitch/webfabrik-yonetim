@@ -302,7 +302,7 @@ function erisim_gorunum(array $uye, array $uyg, ?array $e): array
 function uygulama_gorunum(array $a, bool $tam = false): array
 {
     $g = ['slug' => $a['slug'], 'name' => $a['name'], 'playUrl' => $a['play_url'], 'iosUrl' => $a['ios_url'], 'trialHours' => (int) $a['trial_hours'], 'prices' => json_decode($a['prices'] ?: '{}', true) ?: new stdClass(), 'minVersion' => (int) $a['min_version']];
-    if ($tam) $g += ['id' => (int) $a['id'], 'pkg' => $a['package'], 'maxDevices' => (int) $a['max_devices'], 'createdAt' => ms($a['created'])];
+    if ($tam) $g += ['id' => (int) $a['id'], 'pkg' => $a['package'], 'maxDevices' => (int) $a['max_devices'], 'createdAt' => ms($a['created']), 'site' => site_urunu((int) $a['id'])];
     return $g;
 }
 

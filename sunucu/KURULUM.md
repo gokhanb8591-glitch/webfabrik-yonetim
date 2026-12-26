@@ -31,6 +31,15 @@ cPanel yedeğine yeni veritabanını da ekle.
 
 Yüklenen görseller `public_html/medya/` klasöründe durur; dosya yedeğine ekle.
 
+## Web sitesi lisansları
+
+Kod: `src/lisans.php`. Müşterinin sitesi (ör. haber sitesi) lisansını alan adına bağlı bir anahtarla sorar. Tablolar (`site_keys`, `site_apps`) ve "Haber sitesi" ürünü ilk kullanımda kendiliğinden eklenir; `haber-sitesi` ya da `trakya360` kısa adlı bir ürün varsa o işaretlenir. Başka bir ürün için Uygulamalar ekranında **Bu ürün bir web sitesi** açılır.
+
+1. Panel > Üyeler > müşteri > ürünün kartı: **Lisans aç** (süreli ya da süresiz), sonra **Anahtar oluştur** ve sitenin alan adı.
+2. Anahtar müşterinin sitesinde panelin Lisans sekmesine yazılır.
+
+`POST /api/v1/site-licence/check` `{key, domain}` → `{state, end, lifetime, lockAt}`. `state`: `active`, `trial`, `expired`, `none`, `blocked`, `domain` (başka alan adı), `unknown`. Süre bitince ya da lisans iptal edilince `lockAt` 15 gün sonrasıdır; üye engellenirse hemen. Site yalnız kendi panelini kilitler, ziyaretçi sayfaları açık kalır.
+
 ## Google ve Apple ile giriş
 
 Kod: `src/giris.php`. Gizli anahtar tutulmaz; kimlik belirtecinin imzası Google'ın ve Apple'ın herkese açık anahtarlarıyla denetlenir. Sunucunun `www.googleapis.com` ve `appleid.apple.com` adreslerine çıkabilmesi ve PHP'de `openssl` ile `curl` gerekir. Tablolar ilk kullanımda kendiliğinden kurulur.

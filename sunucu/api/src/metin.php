@@ -52,6 +52,8 @@ return [
     'hata.uygulama' => 'Böyle bir uygulama yok.',
     'hata.uye' => 'Böyle bir üye yok.',
     'hata.alan' => 'Eksik ya da hatalı bilgi: {0}',
+    'hata.site_urunu' => 'Bu ürün web sitesi olarak işaretli değil. Uygulamalar ekranından işaretle.',
+    'hata.alan_adi' => 'Sitenin alan adını ornek.com biçiminde yaz. Birden çok ise virgülle ayır, en çok 5 tane olur.',
     'hata.kisa_ad_kayitli' => 'Bu kısa adla başka bir uygulama var.',
     'hata.sifre_yanlis' => 'Şifre yanlış.',
     'hata.btt_yok' => 'Hesaba yedekleme henüz açılmadı.',
