@@ -114,7 +114,7 @@ function uc_ben_sil(): never
 function uye_sil(int $id): void
 {
     // Önce uygulama verisi: silinemezse hata döner ve hesap kalır; böylece "silindi" denip sunucuda veri bırakılmaz.
-    if (Btt::var()) btt_sil($id);
+    if (Btt::var()) { btt_ekip_sil($id); btt_sil($id); }
     giris_kur(); yonetim_kur(); lisans_kur();
     foreach (['sessions', 'codes', 'access', 'apple_logins', 'admin_roles', 'member_notes', 'site_keys'] as $t) Wf::q("DELETE FROM $t WHERE user_id = ?", [$id]);
     foreach (['events', 'payments'] as $t) Wf::q("UPDATE $t SET user_id = NULL WHERE user_id = ?", [$id]);

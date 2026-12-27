@@ -1,0 +1,31 @@
+/* Oyuncunun ödev sayfası; ortak görünüm uygulamanın taktik.css dosyasından gelir. */
+.iz h2 { font-size: 17px; margin: 20px 0 8px; }
+.iz header img { border-radius: 12px; object-fit: contain; flex: none; }
+.iz.m p { margin: 0; max-width: 420px; line-height: 1.5; color: var(--mute); }
+.kim { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.kim button { min-height: 56px; border: 1px solid var(--line); border-radius: 14px; background: #fff; font-weight: 700; padding: 8px 12px; text-align: left; }
+.kim button:active { background: var(--t0); }
+.ben { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
+.ben b { font-size: 17px; }
+.od { width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin: 0 0 10px; }
+.od > i { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--t3); color: #fff; }
+.od > i.ok { background: #e3f6ec; color: var(--good); }
+.od > i svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.od span { flex: 1; min-width: 0; }
+.od b { display: block; font-size: 16px; }
+.od small { display: block; color: var(--mute); margin-top: 3px; line-height: 1.4; }
+.dz canvas { display: block; width: 100%; border-radius: 16px; cursor: pointer; }
+.dzb { display: flex; gap: 10px; margin: 12px 0; }
+.dzb .btn { flex: 1; }
+.ans { list-style: none; margin: 0; padding: 0; }
+.ans li { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ans i { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 800; background: #edf3f4; color: var(--mute); }
+.ans i.ok { background: #e3f6ec; color: var(--good); }
+.ans i.no { background: #fdeaea; color: var(--bad); }
+.ans small { display: block; color: var(--mute); margin-top: 2px; }
+.bil { background: var(--t0); border-radius: 16px; padding: 14px 16px; margin: 16px 0; }
+.bil p { margin: 0 0 10px; line-height: 1.5; }
+.bil p:last-child { margin: 0; }
+.kv { margin: 22px 0 0; color: var(--mute); font-size: 14px; line-height: 1.55; }
+.kv summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; text-decoration: underline; }
+.hat { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); margin: 0 auto; max-width: 480px; background: var(--t3); color: #fff; border-radius: 14px; padding: 14px 16px; z-index: 99; text-align: center; }
