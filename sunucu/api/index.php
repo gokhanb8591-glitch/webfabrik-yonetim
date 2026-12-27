@@ -7,6 +7,7 @@ require __DIR__ . '/src/cekirdek.php';
 require __DIR__ . '/src/uclar.php';
 require __DIR__ . '/src/giris.php';
 require __DIR__ . '/src/btt.php';
+require __DIR__ . '/src/btt_ekip.php';
 require __DIR__ . '/src/site.php';
 require __DIR__ . '/src/yonetim.php';
 require __DIR__ . '/src/lisans.php';
@@ -214,6 +215,17 @@ $rotalar = [
     ['DELETE', '#^/btt/v1/backup$#', 'uc_btt_kapat'],
     ['GET', '#^/btt/v1/records$#', 'uc_btt_cek'],
     ['POST', '#^/btt/v1/records$#', 'uc_btt_yaz'],
+    // Bulut Taktik Tahtam: oyuncuya ödev ve canlı ortak tahta (src/btt_ekip.php)
+    ['GET', '#^/btt/v1/tasks$#', 'uc_btt_odevler'],
+    ['POST', '#^/btt/v1/tasks$#', 'uc_btt_odev_ac'],
+    ['POST', '#^/btt/v1/tasks/(\d+)/close$#', 'uc_btt_odev_kapat'],
+    ['DELETE', '#^/btt/v1/tasks/(\d+)$#', 'uc_btt_odev_sil'],
+    ['POST', '#^/btt/v1/task-groups/([\w-]{1,40})/renew$#', 'uc_btt_grup_yenile'],
+    ['DELETE', '#^/btt/v1/task-groups/([\w-]{1,40})$#', 'uc_btt_grup_sil'],
+    ['POST', '#^/btt/v1/watch$#', 'uc_btt_izle'],
+    ['POST', '#^/btt/v1/watch/(\d+)$#', 'uc_btt_izle_yaz'],
+    ['POST', '#^/btt/v1/watch/push$#', 'uc_btt_izle_bildirim'],
+    ['POST', '#^/btt/v1/live/(start|join|sync|end)$#', 'uc_btt_canli'],
 ];
 $yolVar = false;
 foreach ($rotalar as [$y, $desen, $islev]) {
