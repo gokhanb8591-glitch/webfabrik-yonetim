@@ -169,7 +169,7 @@ function uyeler_gorunum(array $rows): array
 {
     if (!$rows) return [];
     $id = array_map(fn($u) => (int) $u['id'], $rows); $u2 = array_combine($id, $rows); $er = array_fill_keys($id, []);
-    foreach (Wf::q('SELECT a.*, p.slug, p.name AS app_name FROM access a JOIN apps p ON p.id = a.app_id WHERE a.user_id IN (' . implode(',', $id) . ')')->fetchAll() as $e) $er[(int) $e['user_id']][] = ['appId' => (int) $e['app_id'], 'appName' => $e['app_name']] + erisim_gorunum($u2[(int) $e['user_id']], ['slug' => $e['slug']], $e);
+    foreach (Wf::q('SELECT a.*, p.slug, p.name AS app_name FROM ' . ERISIM_SQL . ' a JOIN apps p ON p.id = a.app_id WHERE a.user_id IN (' . implode(',', $id) . ')')->fetchAll() as $e) $er[(int) $e['user_id']][] = ['appId' => (int) $e['app_id'], 'appName' => $e['app_name']] + erisim_gorunum($u2[(int) $e['user_id']], ['slug' => $e['slug']], $e);
     return array_map(fn($u) => uye_gorunum($u) + ['access' => $er[(int) $u['id']], 'lastLogin' => ms($u['last_login'])], $rows);
 }
 /** Arama ve durum süzgeci: [WHERE parçası, değerler]. Durum, durum_hesapla() ile aynı önceliği izler. */
@@ -177,10 +177,10 @@ function uye_suzgeci(): array
 {
     $s = simdi(); $k = ['1 = 1']; $p = []; $q = sorgu('q');
     if ($q !== '') { $k[] = '(u.name LIKE ? OR u.club LIKE ? OR u.city LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)'; $p = array_fill(0, 5, benzer($q)); }
-    $lis = "EXISTS (SELECT 1 FROM access x WHERE x.user_id = u.id AND x.lic_end > '$s')"; $den = "EXISTS (SELECT 1 FROM access x WHERE x.user_id = u.id AND x.trial_end > '$s')"; $var = 'EXISTS (SELECT 1 FROM access x WHERE x.user_id = u.id)';
+    $lis = "EXISTS (SELECT 1 FROM " . ERISIM_SQL . " x WHERE x.user_id = u.id AND x.lic_end > '$s')"; $den = "EXISTS (SELECT 1 FROM " . ERISIM_SQL . " x WHERE x.user_id = u.id AND x.trial_end > '$s')"; $var = 'EXISTS (SELECT 1 FROM ' . ERISIM_SQL . ' x WHERE x.user_id = u.id)';
     $d = ['blocked' => 'u.blocked = 1', 'licensed' => "u.blocked = 0 AND $lis", 'trial' => "u.blocked = 0 AND NOT $lis AND $den", 'expired' => "u.blocked = 0 AND NOT $lis AND NOT $den AND $var", 'none' => "u.blocked = 0 AND NOT $var", 'unverified' => 'u.email_verified IS NULL'][sorgu('state')] ?? null;
     if ($d) $k[] = $d;
-    if ((int) sorgu('app')) { $k[] = 'EXISTS (SELECT 1 FROM access x WHERE x.user_id = u.id AND x.app_id = ?)'; $p[] = (int) sorgu('app'); }
+    if ((int) sorgu('app')) { $k[] = 'EXISTS (SELECT 1 FROM ' . ERISIM_SQL . ' x WHERE x.user_id = u.id AND x.app_id = ?)'; $p[] = (int) sorgu('app'); }
     return [implode(' AND ', $k), $p];
 }
 /** Telefondaki uygulama sayfasız çağırır ve son 500 üyeyi alır; panel sayfa sayfa ister (page). */
@@ -281,7 +281,7 @@ function uc_y_lisanslar(): never
     $don = isset($d[sorgu('state')]) ? sorgu('state') : 'active'; $ek = ''; $p = [];
     if ((int) sorgu('app')) { $ek .= ' AND a.app_id = ?'; $p[] = (int) sorgu('app'); }
     if (($q = sorgu('q')) !== '') { $ek .= ' AND (u.name LIKE ? OR u.club LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)'; array_push($p, ...array_fill(0, 4, benzer($q))); }
-    $kay = ' FROM access a JOIN users u ON u.id = a.user_id JOIN apps p ON p.id = a.app_id WHERE u.blocked = 0' . $ek;
+    $kay = ' FROM ' . ERISIM_SQL . ' a JOIN users u ON u.id = a.user_id JOIN apps p ON p.id = a.app_id WHERE u.blocked = 0' . $ek;
     $say = []; foreach ($d as $k => $kos) $say[$k] = (int) Wf::q("SELECT COUNT(*)$kay AND $kos", $p)->fetchColumn();
     $sira = ['active' => 'a.lic_end', 'expiring' => 'a.lic_end', 'trial' => 'a.trial_end', 'lost' => 'a.trial_end DESC', 'expired' => 'a.lic_end DESC'][$don];
     $rows = Wf::q("SELECT a.*, u.name, u.email, u.phone, u.club, p.name AS app_name, p.slug$kay AND {$d[$don]} ORDER BY $sira, a.user_id" . sinir(), $p)->fetchAll();
@@ -358,7 +358,7 @@ function uc_y_istatistik(): never
         $r['trials'] = $seri('SELECT ' . $g3('at') . " FROM events WHERE kind = 'trial' AND at >= ? GROUP BY g", [$utc]);
         $r['licences'] = $seri('SELECT ' . $g3('at') . " FROM events WHERE kind IN ('grant', 'extend') AND at >= ? GROUP BY g", [$utc]);
         $r['apps'] = array_map(fn($x) => ['id' => (int) $x['id'], 'name' => $x['name'], 'licensed' => (int) $x['l'], 'trial' => (int) $x['t'], 'ended' => (int) $x['b']], Wf::q('SELECT p.id, p.name, COALESCE(SUM(a.lic_end > ?), 0) AS l, COALESCE(SUM(a.trial_end > ? AND (a.lic_end IS NULL OR a.lic_end <= ?)), 0) AS t,
-            COALESCE(SUM((a.lic_end IS NULL OR a.lic_end <= ?) AND (a.trial_end IS NULL OR a.trial_end <= ?)), 0) AS b FROM apps p LEFT JOIN (SELECT x.* FROM access x JOIN users u ON u.id = x.user_id AND u.blocked = 0) a ON a.app_id = p.id GROUP BY p.id, p.name ORDER BY l DESC, p.name', [$s, $s, $s, $s, $s])->fetchAll());
+            COALESCE(SUM((a.lic_end IS NULL OR a.lic_end <= ?) AND (a.trial_end IS NULL OR a.trial_end <= ?)), 0) AS b FROM apps p LEFT JOIN (SELECT x.* FROM ' . ERISIM_SQL . ' x JOIN users u ON u.id = x.user_id AND u.blocked = 0) a ON a.app_id = p.id GROUP BY p.id, p.name ORDER BY l DESC, p.name', [$s, $s, $s, $s, $s])->fetchAll());
         $r['unverified'] = (int) Wf::q('SELECT COUNT(*) FROM users WHERE email_verified IS NULL')->fetchColumn();
         $r['active'] = (int) Wf::q('SELECT COUNT(DISTINCT user_id) FROM sessions WHERE last_seen >= ?', [$utc])->fetchColumn();
     }

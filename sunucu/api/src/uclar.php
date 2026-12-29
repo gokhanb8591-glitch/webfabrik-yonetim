@@ -116,7 +116,7 @@ function uye_sil(int $id): void
     // Önce uygulama verisi: silinemezse hata döner ve hesap kalır; böylece "silindi" denip sunucuda veri bırakılmaz.
     if (Btt::var()) { btt_ekip_sil($id); btt_sil($id); }
     giris_kur(); yonetim_kur(); lisans_kur();
-    foreach (['sessions', 'codes', 'access', 'apple_logins', 'admin_roles', 'member_notes', 'site_keys'] as $t) Wf::q("DELETE FROM $t WHERE user_id = ?", [$id]);
+    foreach (['sessions', 'codes', 'access', 'play_purchases', 'apple_logins', 'admin_roles', 'member_notes', 'site_keys'] as $t) Wf::q("DELETE FROM $t WHERE user_id = ?", [$id]);
     foreach (['events', 'payments'] as $t) Wf::q("UPDATE $t SET user_id = NULL WHERE user_id = ?", [$id]);
     Wf::q('DELETE FROM users WHERE id = ?', [$id]);
     hareket('delete', null, null);
@@ -133,13 +133,13 @@ function uygulama_bul(string $slug): array
 function uc_uygulama(string $slug): never { yanit(['app' => uygulama_gorunum(uygulama_bul($slug))]); }
 function uc_erisim(string $slug): never
 {
-    $u = giris_sart(); $a = uygulama_bul($slug);
+    $u = giris_sart(); $a = uygulama_bul($slug); play_tazele($u, $a);
     yanit(['access' => erisim_gorunum($u, $a, erisim((int) $u['id'], (int) $a['id'])), 'user' => uye_gorunum($u)]);
 }
 /** Uygulama her açılışta çağırır. Üyenin denemesi yoksa ve şartlar tamamsa 24 saatlik deneme burada başlar. */
 function uc_basla(string $slug): never
 {
-    $u = giris_sart(); $a = uygulama_bul($slug); $e = erisim((int) $u['id'], (int) $a['id']);
+    $u = giris_sart(); $a = uygulama_bul($slug); play_tazele($u, $a); $e = erisim((int) $u['id'], (int) $a['id']);
     if (site_urunu((int) $a['id'])) throw new Hata('hata.uygulama', 404);     // site ürünlerinin süresini yalnız yönetici açar
     $gor = uye_gorunum($u); $neden = null;
     if (!$e && !$u['blocked']) {
@@ -169,13 +169,13 @@ function uc_basla(string $slug): never
 function uc_y_ozet(): never
 {
     yonetici_sart('uye', 'lisans');
-    $s = simdi();
+    $s = simdi(); $son = 'GREATEST(COALESCE(a.lic_end, a.play_end), COALESCE(a.play_end, a.lic_end))';     // elle açılan lisans ya da Play aboneliği
     $say = fn(string $sql, array $p = []) => (int) Wf::q($sql, $p)->fetchColumn();
-    $yakin = Wf::q('SELECT a.user_id, a.app_id, a.lic_end, u.name, p.name AS app_name FROM access a JOIN users u ON u.id = a.user_id JOIN apps p ON p.id = a.app_id WHERE a.lic_end > ? AND a.lic_end < ? ORDER BY a.lic_end LIMIT 50', [$s, sonra(7 * 86400 + 3600)])->fetchAll();
+    $yakin = Wf::q("SELECT a.user_id, a.app_id, $son AS lic_end, u.name, p.name AS app_name FROM access a JOIN users u ON u.id = a.user_id JOIN apps p ON p.id = a.app_id WHERE $son > ? AND $son < ? ORDER BY $son LIMIT 50", [$s, sonra(7 * 86400 + 3600)])->fetchAll();
     yanit(['counts' => [
         'apps' => $say('SELECT COUNT(*) FROM apps'), 'members' => $say('SELECT COUNT(*) FROM users'),
-        'licensed' => $say('SELECT COUNT(DISTINCT a.user_id) FROM access a JOIN users u ON u.id = a.user_id WHERE u.blocked = 0 AND a.lic_end > ?', [$s]),
-        'trial' => $say('SELECT COUNT(DISTINCT a.user_id) FROM access a JOIN users u ON u.id = a.user_id WHERE u.blocked = 0 AND a.trial_end > ? AND (a.lic_end IS NULL OR a.lic_end <= ?) AND a.user_id NOT IN (SELECT user_id FROM access WHERE lic_end > ?)', [$s, $s, $s]),
+        'licensed' => $say("SELECT COUNT(DISTINCT a.user_id) FROM access a JOIN users u ON u.id = a.user_id WHERE u.blocked = 0 AND $son > ?", [$s]),
+        'trial' => $say("SELECT COUNT(DISTINCT a.user_id) FROM access a JOIN users u ON u.id = a.user_id WHERE u.blocked = 0 AND a.trial_end > ? AND a.user_id NOT IN (SELECT user_id FROM access WHERE lic_end > ? OR play_end > ?)", [$s, $s, $s]),
         'blocked' => $say('SELECT COUNT(*) FROM users WHERE blocked = 1'),
     ], 'expiring' => array_map(fn($r) => ['memberId' => (int) $r['user_id'], 'appId' => (int) $r['app_id'], 'name' => $r['name'], 'app' => $r['app_name'], 'licEnd' => ms($r['lic_end'])], $yakin)]);
 }
@@ -218,7 +218,7 @@ function uc_y_uygulama_sil(int $id): never
 {
     yonetici_sart('uygulama'); lisans_kur();
     $slug = (string) Wf::q('SELECT slug FROM apps WHERE id = ?', [$id])->fetchColumn();
-    foreach (['access', 'trial_devices', 'site_keys', 'site_apps'] as $t) Wf::q("DELETE FROM $t WHERE app_id = ?", [$id]);
+    foreach (['access', 'trial_devices', 'play_purchases', 'site_keys', 'site_apps'] as $t) Wf::q("DELETE FROM $t WHERE app_id = ?", [$id]);
     Wf::q('DELETE FROM apps WHERE id = ?', [$id]);
     iz('app.delete', 'app', $id, $slug);
     yanit();
@@ -261,7 +261,8 @@ function uc_y_lisans(int $id): never
 }
 function uc_y_iptal(int $id): never
 {
-    yonetici_sart('lisans'); $u = uye_bul($id); $a = uygulama_id_al();
+    yonetici_sart('lisans'); $u = uye_bul($id); $a = uygulama_id_al(); $e = erisim($id, (int) $a['id']);
+    if ($e && $e['source'] === 'play' && gelecekte($e['lic_end'])) throw new Hata('hata.play_iptal', 409);     // Play aboneliği buradan kapanmaz, ödeme sürerdi
     Wf::q('UPDATE access SET lic_end = ?, updated = ? WHERE user_id = ? AND app_id = ? AND lic_end IS NOT NULL', [sonra(-1), simdi(), $id, $a['id']]);
     hareket('revoke', $id, (int) $a['id']);
     iz('lic.revoke', 'member', $id, $a['name']);

@@ -2,7 +2,7 @@
 /* WebFabrik API çekirdeği: ayar, veritabanı, yanıt, oturum, hız sınırı, e-posta ve tablo kurulumu. */
 declare(strict_types=1);
 
-const WF_SURUM = 1;            // tablo sürümü
+const WF_SURUM = 2;            // tablo sürümü
 const KOD_DAKIKA = 15;
 const PLANLAR = ['w' => 7, 'm' => 30, 'q' => 91, 'h' => 182, 'y' => 365];
 
@@ -293,8 +293,18 @@ function durum_hesapla(array $uye, ?array $e): string
 }
 function erisim(int $uyeId, int $uygId): ?array
 {
-    return Wf::q('SELECT * FROM access WHERE user_id = ? AND app_id = ?', [$uyeId, $uygId])->fetch() ?: null;
+    $e = Wf::q('SELECT * FROM access WHERE user_id = ? AND app_id = ?', [$uyeId, $uygId])->fetch();
+    return $e ? gecerli_lisans($e) : null;
 }
+/** Elle açılan lisans ile Play aboneliğinden hangisi daha geç bitiyorsa o geçerlidir. */
+function gecerli_lisans(array $e): array
+{
+    if ($e['play_end'] && (!$e['lic_end'] || $e['play_end'] > $e['lic_end'])) $e = ['lic_end' => $e['play_end'], 'plan' => $e['play_plan'], 'source' => 'play'] + $e;
+    return $e;
+}
+/** Listelerde access yerine kullanılır: lic_end, plan ve source, gecerli_lisans() ile aynı kurala göre gelir. */
+const ERISIM_SQL = "(SELECT user_id, app_id, trial_end, updated, IF(play_end IS NOT NULL AND (lic_end IS NULL OR play_end > lic_end), play_end, lic_end) AS lic_end,
+    IF(play_end IS NOT NULL AND (lic_end IS NULL OR play_end > lic_end), play_plan, plan) AS plan, IF(play_end IS NOT NULL AND (lic_end IS NULL OR play_end > lic_end), 'play', source) AS source FROM access)";
 function erisim_gorunum(array $uye, array $uyg, ?array $e): array
 {
     return ['app' => $uyg['slug'], 'state' => durum_hesapla($uye, $e), 'trialEnd' => ms($e['trial_end'] ?? null), 'licEnd' => ms($e['lic_end'] ?? null), 'plan' => $e['plan'] ?? null, 'source' => $e['source'] ?? null, 'serverTime' => time() * 1000];
@@ -310,6 +320,14 @@ function uygulama_gorunum(array $a, bool $tam = false): array
 function kurulu_surum(): int
 {
     try { return (int) Wf::q('SELECT v FROM wf_meta LIMIT 1')->fetchColumn(); } catch (PDOException $e) { return 0; }
+}
+/** Yeni sürümün dosyaları yüklenince eski tabloları kendiliğinden günceller. */
+function tablolari_guncelle(): void
+{
+    $v = kurulu_surum();
+    if ($v === 0 || $v >= WF_SURUM) return;
+    Wf::q("SELECT GET_LOCK('wf_kur', 15)")->fetchAll();
+    try { if (kurulu_surum() < WF_SURUM) kur(); } finally { Wf::q("SELECT RELEASE_LOCK('wf_kur')")->fetchAll(); }
 }
 /** Tabloları oluşturur ya da günceller. Yeniden çalıştırılabilir; var olan veriye dokunmaz. */
 function kur(): int
@@ -343,9 +361,19 @@ function kur(): int
         "CREATE TABLE IF NOT EXISTS events (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, at DATETIME NOT NULL, kind VARCHAR(20) NOT NULL, user_id BIGINT UNSIGNED NULL, app_id INT UNSIGNED NULL, note VARCHAR(200) NOT NULL DEFAULT '',
             KEY k_at (at)) $t",
+        "CREATE TABLE IF NOT EXISTS play_purchases (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, app_id INT UNSIGNED NOT NULL, user_id BIGINT UNSIGNED NOT NULL, token_hash CHAR(64) NOT NULL, token TEXT NOT NULL,
+            product VARCHAR(60) NOT NULL DEFAULT '', plan VARCHAR(10) NOT NULL DEFAULT '', state VARCHAR(40) NOT NULL DEFAULT '', expiry DATETIME NULL, acked TINYINT NOT NULL DEFAULT 0, test TINYINT NOT NULL DEFAULT 0,
+            checked DATETIME NOT NULL, created DATETIME NOT NULL,
+            UNIQUE KEY u_token (token_hash), KEY k_user (user_id, app_id)) $t",
         "CREATE TABLE IF NOT EXISTS rate_limits (k CHAR(40) NOT NULL, at DATETIME NOT NULL, KEY k_k (k, at)) $t",
     ];
     foreach ($sql as $s) $db->exec($s);
+    // Sürüm 2: Play aboneliğinin bitişi, elle açılan lisanstan ayrı tutulur.
+    foreach (['play_end' => 'DATETIME NULL', 'play_plan' => 'VARCHAR(10) NULL'] as $k => $tur)
+        if (!$db->query("SHOW COLUMNS FROM access LIKE '$k'")->fetch()) $db->exec("ALTER TABLE access ADD COLUMN $k $tur");
+    // Sürüm 1'den geçerken bir kez: kulüpler aynı anda birkaç maçı ayrı telefonlarla yayınlar. Elle değiştirilmiş sınıra dokunmaz.
+    if ((int) $db->query('SELECT COALESCE(MAX(v), 0) FROM wf_meta')->fetchColumn() === 1) $db->exec("UPDATE apps SET max_devices = 4 WHERE slug = 'bulut-live-stream' AND max_devices = 2");
     if ((int) $db->query('SELECT COUNT(*) FROM wf_meta')->fetchColumn() === 0) $db->exec('INSERT INTO wf_meta (v) VALUES (' . WF_SURUM . ')');
     else $db->exec('UPDATE wf_meta SET v = ' . WF_SURUM);
     return WF_SURUM;
