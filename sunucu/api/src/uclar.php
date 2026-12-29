@@ -116,7 +116,7 @@ function uye_sil(int $id): void
     // Önce uygulama verisi: silinemezse hata döner ve hesap kalır; böylece "silindi" denip sunucuda veri bırakılmaz.
     if (Btt::var()) { btt_ekip_sil($id); btt_sil($id); }
     giris_kur(); yonetim_kur(); lisans_kur();
-    foreach (['sessions', 'codes', 'access', 'play_purchases', 'apple_logins', 'admin_roles', 'member_notes', 'site_keys'] as $t) Wf::q("DELETE FROM $t WHERE user_id = ?", [$id]);
+    foreach (['sessions', 'codes', 'access', 'play_purchases', 'apple_logins', 'admin_roles', 'member_notes', 'user_flags', 'site_keys'] as $t) Wf::q("DELETE FROM $t WHERE user_id = ?", [$id]);
     foreach (['events', 'payments'] as $t) Wf::q("UPDATE $t SET user_id = NULL WHERE user_id = ?", [$id]);
     Wf::q('DELETE FROM users WHERE id = ?', [$id]);
     hareket('delete', null, null);
@@ -236,9 +236,9 @@ function uygulama_id_al(): array
     return $a;
 }
 /** Lisans açar ya da uzatır: süren lisans varsa seçilen süre bitişine eklenir. until (ms) verilirse bitiş o an olur. */
-function uc_y_lisans(int $id): never
+function lisans_ver(array $ben, array $u, array $a, array $g): void
 {
-    $ben = yonetici_sart('lisans'); $u = uye_bul($id); $a = uygulama_id_al(); $g = govde();
+    $id = (int) $u['id'];
     $e = erisim($id, (int) $a['id']); $suruyor = $e && gelecekte($e['lic_end']);
     if (($g['plan'] ?? '') === 'life') {
         if (!site_urunu((int) $a['id'])) throw new Hata('hata.alan', 400, ['plan']);
@@ -257,6 +257,10 @@ function uc_y_lisans(int $id): never
     hareket($suruyor ? 'extend' : 'grant', $id, (int) $a['id'], $plan);
     if ($odeme) odeme_yaz($odeme, $id, (int) $a['id'], $plan, (int) $ben['id']);
     iz($suruyor ? 'lic.extend' : 'lic.grant', 'member', $id, $a['name'] . ($plan === 'life' ? ', süresiz' : ', bitiş ' . gmdate('d.m.Y', strtotime($bitis . ' UTC') + 10800)));
+}
+function uc_y_lisans(int $id): never
+{
+    $ben = yonetici_sart('lisans'); $u = uye_bul($id); $a = uygulama_id_al(); lisans_ver($ben, $u, $a, govde());
     yanit(['access' => erisim_gorunum($u, $a, erisim($id, (int) $a['id']))]);
 }
 function uc_y_iptal(int $id): never

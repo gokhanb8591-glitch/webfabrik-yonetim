@@ -183,7 +183,9 @@ $rotalar = [
     ['POST', '#^/v1/admin/members/(\d+)/reset$#', 'uc_y_uye_sifre_kodu'],
     ['POST', '#^/v1/admin/members/(\d+)/verify$#', 'uc_y_uye_dogrula'],
     ['GET', '#^/v1/admin/export/members$#', 'uc_y_uye_disa'],
+    ['PUT', '#^/v1/admin/members/(\d+)/test$#', 'uc_y_uye_test'],
     ['GET', '#^/v1/admin/licences$#', 'uc_y_lisanslar'],
+    ['POST', '#^/v1/admin/licences/bulk$#', 'uc_y_lisans_toplu'],
     // Web sitesi lisansları: alan adına bağlı anahtar (src/lisans.php)
     ['POST', '#^/v1/admin/members/(\d+)/site-key$#', 'uc_y_site_anahtari'],
     ['POST', '#^/v1/site-licence/check$#', 'uc_site_lisansi'],

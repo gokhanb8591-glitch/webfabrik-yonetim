@@ -1,7 +1,7 @@
 /* Panelin ortak parçaları: güvenli HTML, sunucu isteği, pencereler, tablo, sayfa ve çubuk grafik.
  * Ekrana yazılan her değer h`` içinde kaçırılır; ham HTML yalnız yine h`` ile üretilmiş parçalardan gelir. */
-/** Ekranların paylaştığı durum. ben: /admin/me yanıtı, S: site şeması ve içeriği, kirli: kaydedilmemiş değişiklik var. */
-export const st = { ben: null, S: null, kirli: false, eskiYol: '', giris: null, yonlen: null, sayac: null };
+/** Ekranların paylaştığı durum. ben: /admin/me yanıtı, S: site şeması ve içeriği, kirli: kaydedilmemiş değişiklik var, uyg: her ekranda geçerli uygulama süzgeci (boşsa hepsi), test: test hesapları görünür mü. */
+export const st = { ben: null, S: null, kirli: false, eskiYol: '', giris: null, yonlen: null, sayac: null, uyg: '', test: false, apps: [] };
 export const yetkim = (...y) => !!st.ben && (st.ben.super || y.some(k => st.ben.perms.includes(k)));
 export const app = document.getElementById('app'), $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => [...el.querySelectorAll(q)];
 export class Ham { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -17,7 +17,7 @@ export const ik = n => new Ham(`<svg viewBox="0 0 24 24" fill="none" stroke="cur
 export const gun = t => new Date(t).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }), an = t => new Date(t).toLocaleString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 export const kalan = t => { const s = (t - Date.now()) / 36e5; return s <= 0 ? 'bitti' : s < 48 ? `${Math.ceil(s)} saat kaldı` : `${Math.floor(s / 24)} gün kaldı`; };
 export const tl = n => Number(n).toLocaleString('tr-TR') + ' TL', kucult = s => String(s).toLocaleLowerCase('tr');
-export const PLAN = { w: 'Haftalık', m: 'Aylık', q: '3 aylık', h: '6 aylık', y: 'Yıllık' }, DURUM = { licensed: ['Lisanslı', 'iyi'], trial: ['Denemede', 'sari'], expired: ['Süresi doldu', 'gri'], blocked: ['Engelli', 'kotu'], none: ['Kayıtlı', 'gri'] };
+export const PLAN = { w: 'Haftalık', m: 'Aylık', q: '3 aylık', h: '6 aylık', y: 'Yıllık' }, DURUM = { licensed: ['Lisanslı', 'iyi'], trial: ['Denemede', 'sari'], expired: ['Süresi bitti', 'gri'], blocked: ['Engelli', 'kotu'], none: ['Kullanmamış', 'gri'] };
 export const rozet = d => h`<span class="rz ${DURUM[d][1]}">${DURUM[d][0]}</span>`;
 
 // ---------- Sunucu ----------
@@ -51,7 +51,26 @@ export const waNo = t => { let n = t.replace(/\D/g, ''); if (n.startsWith('00'))
 export const wa = (tel, metin = '') => `https://wa.me/${waNo(tel)}${metin && '?text=' + encodeURIComponent(metin)}`;
 export const boyut = b => b < 1024 ? b + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' MB';
 export const sr = o => '?' + new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null));
-export const baslik = (ad, alt, sag) => h`<div class="bs"><div><h1>${ad}</h1>${alt && h`<p>${alt}</p>`}</div>${sag && h`<div class="dgl">${sag}</div>`}</div>`;
+/** Sayfanın koyu üst bandı: ad, açıklama, düğmeler; ek, bandın altına gelen sayılar ya da sekmeler. */
+export const baslik = (ad, alt, sag, ek) => h`<div class="bs"><div class="bsu"><div><h1>${ad}</h1>${alt && h`<p>${alt}</p>`}</div>${sag && h`<div class="dgl">${sag}</div>`}</div>${ek}</div>`;
+/** Üst bandın içindeki sayılar. l: [[sayı, ad, adres?, uyarı?]] */
+export const sayilar = l => h`<div class="sayi">${l.filter(Boolean).map(([n, ad, yol, uyari]) => yol ? h`<a href="#${yol}" class="${uyari ? 'dkt' : ''}"><b>${n}</b>${ad}</a>` : h`<span class="${uyari ? 'dkt' : ''}"><b>${n}</b>${ad}</span>`)}</div>`;
+/** Bir menü başlığının alt sayfaları. l: [[adres, ad, görünür mü]] */
+export const altMenu = (l, secili) => h`<nav class="am">${l.filter(x => x[2]).map(([y, t]) => h`<a href="#${y}" ${y === secili ? h`aria-current="page"` : ''}>${t}</a>`)}</nav>`;
+export const ayarMenu = secili => altMenu([['hesabim', 'Hesabım', 1], ['yoneticiler', 'Yöneticiler', st.ben.super], ['kayitlar', 'Yapılan işlemler', yetkim('kayit')], ['kayitlar/uyeler', 'Üye hareketleri', yetkim('kayit')], ['sistem', 'Sistem', st.ben.super]], secili);
+export const siteMenu = secili => altMenu([['mesajlar', 'Mesajlar', yetkim('mesaj')], ['site', 'Site içeriği', yetkim('site')]], secili);
+const RENK = ['#24292e', '#2c5bd1', '#6b3fa8', '#b3392f', '#a85500', '#1f7a3d', '#0f6f8c', '#a12f6b'], SIMGE = { 'bulut-taktik-tahtam': '/varlik/uygulama/btt-ikon.webp' };
+const harf = ad => { const k = ad.split(/\s+/).filter(x => /^\p{L}/u.test(x) && x !== 'Bulut'); return (k.length > 1 ? k[0][0] + k[1][0] : (k[0] || ad).slice(0, 2)).toLocaleUpperCase('tr'); };
+/** Uygulamanın simgesi; simgesi yoksa baş harfleri. Renk uygulamaya bağlıdır, sıraya göre değişmez. */
+export const uygSimge = a => h`<span class="us" style="background:${SIMGE[a?.slug] ? 'none' : RENK[(a?.id || 0) % RENK.length]}" aria-hidden="true">${SIMGE[a?.slug] ? h`<img src="${SIMGE[a.slug]}" alt="">` : harf(a?.name || '?')}</span>`;
+export const kisi = u => h`<span class="ki" aria-hidden="true">${(u.name || u.email).split(/\s+/).map(x => x[0]).slice(0, 2).join('').toLocaleUpperCase('tr')}</span>`;
+/** Seçili uygulama ve test hesapları süzgeci; bütün listelere aynı biçimde eklenir. */
+export const suzgec = () => ({ app: st.uyg, test: st.test ? '' : '0' });
+/** Bandın içindeki büyüme eğrisi. s: [{ k, n }], n birikmiş toplam. */
+export function egri(s, etiket, ad) {
+  const en = Math.max(1, ...s.map(x => x.n)), W = 100, H = 100, x = i => i / (s.length - 1) * W, y = n => H - n / en * 92, d = s.map((p, i) => `${x(i).toFixed(2)},${y(p.n).toFixed(2)}`).join(' L');
+  return h`<figure class="eg"><figcaption>${ad}</figcaption><div><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0,100 L${d} L100,100Z" class="ea"/><path d="M${d}" class="ec" vector-effect="non-scaling-stroke"/></svg><div class="ek">${s.map(p => h`<span class="cb" data-t="${etiket(p.k)}: ${p.n}"></span>`)}</div></div><div class="eks"><span>${etiket(s[0].k)}</span><span>Bugün</span></div></figure>`;
+}
 /** Bilgisayarda tablo, telefonda kart olur; hücre başlıkları telefonda data-l ile görünür. */
 export const tablo = (bas, satir, bos, sinif = '') => satir.length ? h`<div class="kart tbk ${sinif}"><table class="tb"><thead><tr>${bas.map(b => h`<th scope="col">${b}</th>`)}</tr></thead><tbody>${satir.map(s => h`<tr>${s.map((x, i) => h`<td data-l="${bas[i]}">${x}</td>`)}</tr>`)}</tbody></table></div>` : h`<div class="kart bst"><p class="yok">${bos}</p></div>`;
 export const sayfala = (no, toplam, boy) => toplam > boy ? h`<div class="syf"><button type="button" class="dg" data-syf="${no - 1}" ${no > 1 ? '' : new Ham('disabled')}>${ik('geri')}Önceki</button><span>${(no - 1) * boy + 1}-${Math.min(no * boy, toplam)} / ${toplam}</span><button type="button" class="dg" data-syf="${no + 1}" ${no * boy < toplam ? '' : new Ham('disabled')}>Sonraki${ik('ok')}</button></div>` : '';

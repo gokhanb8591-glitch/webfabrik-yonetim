@@ -1,15 +1,15 @@
 /* Şifre kasası: hosting, veritabanı ve benzeri altyapı bilgileri. Kasa bu tarayıcıda, kasa şifresinden türetilen anahtarla (PBKDF2 + AES-GCM)
  * şifrelenir; sunucuya yalnız şifreli metin gider. Kasa şifresi hiçbir yere yazılmaz ve gönderilmez, unutulursa kasa açılamaz.
  * Anahtar yalnız bellekte durur: sayfa yenilenince ya da 5 dakika kullanılmayınca kasa kilitlenir. */
-import { st, $, $$, h, yaz, ik, an, api, bildir, hata, is, sor, baslik, sayfala, formPenceresi, pencere, girdi } from './cekirdek.js';
+import { st, $, $$, h, yaz, ik, an, api, bildir, hata, is, sor, baslik, sayfala, formPenceresi, pencere, girdi, uygSimge } from './cekirdek.js';
 import { TUR, SIRA, ESKI, alanlar, bosMu, dolu, bolumAdi, cevir, yukselt, oner, tasi, birlestir } from './kasa-sema.js';
 
 const ITER = 600000, SURE = 5 * 60e3, te = new TextEncoder(), td = new TextDecoder(), ub64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
 const turet = async (sifre, tuz, tur) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: tuz, iterations: tur, hash: 'SHA-256' }, await crypto.subtle.importKey('raw', te.encode(sifre), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 const coz = async (anahtar, k) => JSON.parse(td.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ub64(k.iv) }, anahtar, ub64(k.ct))));
-const BOY = 25, gorBos = () => ({ q: '', sayfa: 1, ac: -1 });
+const BOY = 24, gorBos = () => ({ q: '', tur: '', sayfa: 1, ac: -1 });
 let acik = null, z;       // { anahtar, tuz, iter, surum, veri: { v: 2, projeler, eski? }, yeniDuzen: eski düzenden az önce geçti, henüz yazılmadı }
-let gor = gorBos();       // Listede yazılan arama, sayfa ve açık kaydın sırası
+let gor = gorBos();       // Listede yazılan arama, seçilen bilgi türü, sayfa ve açık projenin sırası (-1: proje listesi)
 export function kasaKilitle() { acik = null; clearTimeout(z); }
 const say = () => { clearTimeout(z); if (acik) z = setTimeout(() => { kasaKilitle(); $$('dialog.ks').forEach(d => d.close()); if (location.hash.startsWith('#kasa')) { st.yonlen(); bildir('Kasa kilitlendi'); } }, SURE); };
 for (const o of ['pointerdown', 'keydown']) addEventListener(o, say, { passive: true });
@@ -39,58 +39,66 @@ export async function kasa(ic) {
 }
 
 const adres = v => /^(https?:\/\/)?[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(v) ? (/^https?:/i.test(v) ? v : 'https://' + v) : '';
-/** Bir bilgi satırı: göster, kopyala, varsa sayfasını aç. D, ekrandaki değerlerin sırayla tutulduğu dizi; gizli değer HTML'e yazılmaz. */
-const deger = (D, ad, v, gizli, ac) => h`<div data-n="${D.push(v) - 1}"><dt>${ad}</dt><dd><span class="kd1" ${gizli ? h`data-giz="1"` : ''}>${gizli ? '••••••••••' : v}</span><span class="kdd">${gizli && h`<button type="button" class="ib" data-goz aria-label="${ad} göster">${ik('goz')}</button>`}<button type="button" class="ib" data-kop aria-label="${ad} kopyala">${ik('kop')}</button>${ac && h`<a class="ib" href="${ac}" target="_blank" rel="noopener noreferrer" aria-label="${ad} sayfasını aç">${ik('dis')}</a>`}</span></dd></div>`;
+/** Bir bilgi satırı. Şifrelerde büyük Kopyala düğmesi, diğerlerinde küçük simge. D, ekrandaki değerlerin sırayla tutulduğu dizi; gizli değer HTML'e yazılmaz. */
+const deger = (D, ad, v, gizli, ac) => h`<div data-n="${D.push(v) - 1}" class="${gizli ? 'gzl' : ''}"><dt>${ad}</dt><dd><span class="kd1" ${gizli ? h`data-giz="1"` : ''}>${gizli ? '••••••••••' : v}</span><span class="kdd">${ac && h`<a class="ib" href="${ac}" target="_blank" rel="noopener noreferrer" aria-label="${ad} sayfasını aç">${ik('dis')}</a>`}${gizli ? h`<button type="button" class="ib" data-goz aria-label="${ad} göster">${ik('goz')}</button><button type="button" class="dg ana kc" data-kop aria-label="${ad} kopyala">${ik('kop')}Kopyala</button>` : h`<button type="button" class="ib" data-kop aria-label="${ad} kopyala">${ik('kop')}</button>`}</span></dd></div>`;
 const kopyala = async (v, m) => { try { await navigator.clipboard.writeText(v); bildir(m); } catch { throw new Error('Kopyalanamadı. Göster düğmesine basıp elle kopyala.'); } };
 const degerBagla = (kap, D) => $$('[data-n]', kap).forEach(s => { const v = D[+s.dataset.n], y = $('.kd1', s), g = $('[data-goz]', s); if (g) g.onclick = () => { const kapali = y.dataset.giz === '1'; y.textContent = kapali ? v : '••••••••••'; y.dataset.giz = kapali ? '0' : '1'; }; is($('[data-kop]', s), () => kopyala(v, `${$('dt', s).textContent} kopyalandı`)); });
 /** Aramada büyük küçük harf ve Türkçe harf farkı gözetilmez: "sifre" yazan "Şifre"yi de bulur. */
 const duz = s => String(s ?? '').toLocaleLowerCase('tr').replace(/[ışğüöçâîû]/g, c => 'isguocaiu'['ışğüöçâîû'.indexOf(c)]);
 async function liste(ic) {
-  const K = acik.veri.projeler, E = acik.veri.eski; let apps = []; try { apps = (await api('GET', '/admin/apps')).apps; } catch { /* uygulama adları görünmez, kayıtlar yine açılır */ } if (!acik) return;
-  yaz(ic, h`${baslik('Şifre kasası', 'Her proje için bir kayıt. 5 dakika kullanmazsan ya da sayfayı yenilersen kasa kilitlenir.', h`<button type="button" class="dg" data-kil>${ik('kasa')}Kilitle</button><button type="button" class="dg ana" data-ek>${ik('arti')}Proje ekle</button>`)}
-    ${acik.yeniDuzen && h`<div class="uy ydz"><p><strong>Kayıtların bölümlere ayrıldı, hiçbir bilgi silinmedi.</strong> Yanlış yerde duran bir bilgi varsa bölümün Düzenle düğmesinden başka bölüme taşı. Eski hâli de sayfanın altında duruyor.</p></div>`}
-    ${K.length ? h`<div class="arc"><label class="ar">${ik('ara')}<input type="search" placeholder="Proje, alan adı, kullanıcı adı ara" aria-label="Kasada ara" value="${gor.q}"></label></div><div data-liste></div>` : h`<div class="kart"><p>Kasa boş. Bir proje ekle ya da telefonundaki altyapı bilgilerini aktar.</p></div>`}
-    <details class="kart" ${K.length ? '' : h`open`}><summary>Telefondaki bilgileri aktar</summary><ol class="ad"><li>Telefonda WebFabrik Yönetim'i aç, <strong>Ayarlar</strong> bölümünden <strong>Yedek al</strong> de ve dosyayı kaydet ya da bu bilgisayara gönder.</li><li>Dosyayı burada seç ve telefondaki uygulamanın PIN'ini yaz.</li></ol><p class="yok">Dosya bu tarayıcıda açılır, sunucuya gönderilmez. Telefondaki kayıtlar değişmez. Sonradan telefonda yaptığın değişiklik kasaya kendiliğinden gelmez.</p><div class="dgl"><button type="button" class="dg" data-akt>${ik('in')}Yedek dosyası seç</button><input type="file" accept=".json,application/json" hidden></div></details>
-    ${E && h`<details class="kart" data-eski><summary>Kayıtların eski düzendeki hâli</summary><div data-ei></div></details>`}
-    <div class="dgl"><button type="button" class="dg duz" data-sif>Kasa şifresini değiştir</button></div>`);
-  $('[data-kil]', ic).onclick = () => { kasaKilitle(); kasa(ic).catch(hata); }; $('[data-ek]', ic).onclick = () => proje(ic, -1, apps);
-  if (K.length) kayitlar(ic, apps);
-  if (E) $('[data-eski]', ic).ontoggle = e => { if (e.target.open && acik) eskiler(ic, $('[data-ei]', ic), E); };
-  const dosya = $('[type=file]', ic); $('[data-akt]', ic).onclick = () => dosya.click(); dosya.onchange = async () => { const d = dosya.files[0]; dosya.value = ''; if (d) try { await aktar(ic, await d.text()); } catch (e) { hata(e); } };
-  $('[data-sif]', ic).onclick = () => formPenceresi('Kasa şifresini değiştir', h`<p>Yeni şifreyi bir yere yaz. Unutursan kasa açılamaz.</p>${sifreAlani}`, 'Değiştir', async v => { await yazKasa(acik.veri.projeler, await yeniAnahtar(sifreDenet(v))); bildir('Kasa şifresi değişti'); }).classList.add('ks');
+  let apps = st.apps; try { apps = st.apps = (await api('GET', '/admin/apps')).apps; } catch { /* uygulama adları görünmez, kayıtlar yine açılır */ } if (!acik) return;
+  const P = acik.veri.projeler, x = P[gor.ac]; if (!x) gor.ac = -1;
+  const kilit = h`<button type="button" class="dg" data-kil>${ik('kasa')}Kilitle</button>`, uyg = k => apps.find(a => a.id === k.appId), simge = k => uygSimge(uyg(k) || { id: k.ad.length, name: k.ad });
+  if (x) {
+    const D = [], alan = x.bolumler.find(b => b.tur === 'alan' && b.alan)?.alan;
+    yaz(ic, h`<div class="bs"><button type="button" class="gr" data-geri>${ik('geri')}Bütün projeler</button><div class="bsu"><div class="uab">${simge(x)}<div><h1>${x.ad}</h1><p>${[alan, uyg(x) && uyg(x).name !== x.ad && uyg(x).name].filter(Boolean).join(', ') || `${x.bolumler.length} bölüm`}</p></div></div><div class="dgl">${kilit}<button type="button" class="dg" data-duz>${ik('kalem')}Proje adı ve notu</button><button type="button" class="dg ana" data-be>${ik('arti')}Bilgi ekle</button></div></div></div>
+      ${duyuru()}${x.not && h`<p class="mt2 uy">${x.not}</p>`}${x.bolumler.length ? h`<div class="bol">${sirali(x).map(({ b, n }) => bolumKarti(D, x, b, gor.ac, n))}</div>` : h`<div class="kart bst"><p>Bu projede henüz bilgi yok. Hosting, veritabanı, e-posta gibi bilgileri tek tek ekle.</p></div>`}`);
+    $('[data-geri]', ic).onclick = () => { gor.ac = -1; liste(ic).catch(hata); }; $('[data-duz]', ic).onclick = () => proje(ic, gor.ac, apps); $('[data-be]', ic).onclick = () => bolumSec(ic, gor.ac); degerBagla(ic, D); bolumBagla(ic, ic);
+  } else {
+    yaz(ic, h`${baslik(P.length ? 'Hangi şifre lazım?' : 'Şifre kasası', '', h`${kilit}<button type="button" class="dg" data-ayar>Kasa ayarları</button><button type="button" class="dg ana" data-ek>${ik('arti')}Proje ekle</button>`, P.length > 0 && h`<label class="ar buy">${ik('ara')}<input type="search" placeholder="Proje, alan adı ya da kullanıcı adı yaz" aria-label="Kasada ara" value="${gor.q}"></label><div class="sz" role="group" aria-label="Bilgi türü" data-turler></div>`)}
+      ${duyuru()}${P.length ? h`<div data-liste></div>` : h`<div class="kart bst"><p>Kasa boş. Bir proje ekle ya da telefonundaki bilgileri Kasa ayarları'ndan aktar.</p></div>`}`);
+    $('[data-ek]', ic).onclick = () => proje(ic, -1, apps); $('[data-ayar]', ic).onclick = () => ayarlar(ic); if (P.length) kayitlar(ic, uyg, simge);
+  }
+  $('[data-kil]', ic).onclick = () => { kasaKilitle(); kasa(ic).catch(hata); };
+}
+const duyuru = () => acik.yeniDuzen && h`<p class="uy ydz"><strong>Kayıtların bölümlere ayrıldı, hiçbir bilgi silinmedi.</strong> Yanlış yerde duran bir bilgi varsa Düzenle'den başka bölüme taşı. Eski hâli Kasa ayarları'nda.</p>`;
+const sirali = x => x.bolumler.map((b, n) => ({ b, n })).sort((p, q) => SIRA.indexOf(p.b.tur) - SIRA.indexOf(q.b.tur) || p.n - q.n);
+const bolumKarti = (D, x, b, i, n, proj) => h`<section class="bl1" data-b="${i}-${n}"><div class="bb">${ik(TUR[b.tur][1])}<h3>${TUR[b.tur][0]}${(proj || b.etiket) && h`<small>${[proj && x.ad, b.etiket].filter(Boolean).join(', ')}</small>`}</h3><button type="button" class="ib" data-bd aria-label="${TUR[b.tur][0]} ${bolumAdi(b)} bölümünü düzenle" title="Düzenle ya da taşı">${ik('kalem')}</button></div><dl class="ksd">${dolu(b).map(d => deger(D, d.ad, d.v, d.gizli, !d.gizli && ['adres', 'alan'].includes(d.k) && adres(d.v)))}</dl></section>`;
+const bolumBagla = (kap, ic) => $$('[data-b]', kap).forEach(s => { const [i, n] = s.dataset.b.split('-').map(Number); $('[data-bd]', s).onclick = () => bolum(ic, i, n); });
+/** Az kullanılan işler: telefondan aktarma, eski düzen, kasa şifresi. */
+function ayarlar(ic) {
+  const E = acik.veri.eski, d = pencere('Kasa ayarları', h`<h3>Telefondaki bilgileri aktar</h3><ol class="ad"><li>Telefonda WebFabrik Yönetim'i aç, <strong>Ayarlar</strong> bölümünden <strong>Yedek al</strong> de ve dosyayı bu cihaza gönder.</li><li>Dosyayı burada seç ve telefondaki uygulamanın PIN'ini yaz.</li></ol><p class="yok">Dosya bu tarayıcıda açılır, sunucuya gönderilmez. Kasadaki bilgilerin üstüne yazılmaz.</p><button type="button" class="dg" data-akt>${ik('in')}Yedek dosyası seç</button><input type="file" accept=".json,application/json" hidden>
+    <h3>Kasa şifresi</h3><button type="button" class="dg" data-sif>Kasa şifresini değiştir</button>${E && h`<details data-eski><summary>Kayıtların eski düzendeki hâli</summary><div data-ei></div></details>`}`); d.classList.add('ks', 'gn');
+  const dosya = $('[type=file]', d); $('[data-akt]', d).onclick = () => dosya.click(); dosya.onchange = async () => { const f = dosya.files[0]; dosya.value = ''; if (f) try { const t = await f.text(); d.close(); await aktar(ic, t); } catch (e) { hata(e); } };
+  if (E) $('[data-eski]', d).ontoggle = e => { if (e.target.open && acik) eskiler(ic, $('[data-ei]', d), E, () => d.close()); };
+  $('[data-sif]', d).onclick = () => { d.close(); formPenceresi('Kasa şifresini değiştir', h`<p>Yeni şifreyi bir yere yaz. Unutursan kasa açılamaz.</p>${sifreAlani}`, 'Değiştir', async v => { const y = sifreDenet(v); if (!acik) throw new Error(KILIT); await yazKasa(acik.veri.projeler, await yeniAnahtar(y)); bildir('Kasa şifresi değişti'); }).classList.add('ks'); };
 }
 /** Yeni düzene geçmeden önceki kayıtlar, olduğu gibi. */
-function eskiler(ic, kap, E) {
+function eskiler(ic, kap, E, kapat) {
   const D = [];
   yaz(kap, h`<p class="yok">Bu kopya ${an(E.at)} tarihindeki hâlidir ve değişmez. Yeni düzende her şeyin yerinde olduğundan emin olunca silebilirsin.</p>${E.kayitlar.map(x => h`<div class="esk"><h3>${x.ad}</h3><dl class="ksd ksi">${ESKI.filter(([k]) => x[k]).map(([k, t, g]) => deger(D, t, x[k], g))}${(x.rows || []).map(r => deger(D, r.label || 'Diğer', r.value, r.secret))}</dl>${x.not && h`<p class="mt2">${x.not}</p>`}</div>`)}<div class="dgl"><button type="button" class="dg" data-edon>Kayıtları bu hâline döndür</button><button type="button" class="dg sil" data-esil>Bu eski kopyayı sil</button></div>`);
   degerBagla(kap, D);
-  is($('[data-edon]', kap), async () => { if (!await sor('Kayıtlar eski hâline dönsün mü?', 'Yeni düzende yaptığın bütün değişiklikler ve sonradan eklediğin projeler silinir. Eski kayıtlar yeniden bölümlere ayrılır.', 'Eski hâline döndür')) return; await degistir(E.kayitlar.map(cevir), acik?.surum); gor = gorBos(); bildir('Kayıtlar eski hâline döndü'); await liste(ic); });
-  is($('[data-esil]', kap), async () => { if (!await sor('Eski kopya silinsin mi?', 'Yeni düzendeki kayıtların kalır.', 'Eski kopyayı sil')) return; if (!acik) throw new Error(KILIT); await yazKasa(acik.veri.projeler, {}, null); bildir('Eski kopya silindi'); await liste(ic); });
+  is($('[data-edon]', kap), async () => { if (!await sor('Kayıtlar eski hâline dönsün mü?', 'Yeni düzende yaptığın bütün değişiklikler ve sonradan eklediğin projeler silinir. Eski kayıtlar yeniden bölümlere ayrılır.', 'Eski hâline döndür')) return; await degistir(E.kayitlar.map(cevir), acik?.surum); gor = gorBos(); kapat(); bildir('Kayıtlar eski hâline döndü'); await liste(ic); });
+  is($('[data-esil]', kap), async () => { if (!await sor('Eski kopya silinsin mi?', 'Yeni düzendeki kayıtların kalır.', 'Eski kopyayı sil')) return; if (!acik) throw new Error(KILIT); await yazKasa(acik.veri.projeler, {}, null); kapat(); bildir('Eski kopya silindi'); await liste(ic); });
 }
 const KILIT = 'Kasa kilitlenmiş. Yeniden aç.';
 /** Pencere açıkken kasa kilitlendiyse ya da başka bir kayıtla değiştiyse eski hâlin üstüne yazılmaz. */
 async function degistir(projeler, surum) { if (!acik || acik.surum !== surum) throw new Error(KILIT); await yazKasa(projeler); }
 
-/** Arama kutusunun altındaki kısa liste: ada göre sıralı, sayfalı; bölümler yalnız tıklanan projede açılır. */
-function kayitlar(ic, apps) {
-  const L = $('[data-liste]', ic), ara = $('[type=search]', ic), uyg = x => apps.find(a => a.id === x.appId)?.name, sirali = x => x.bolumler.map((b, n) => ({ b, n })).sort((p, q) => SIRA.indexOf(p.b.tur) - SIRA.indexOf(q.b.tur) || p.n - q.n);
+/** Arama ya da tür seçilince bilgi kartları, yoksa projeler görünür. */
+function kayitlar(ic, uyg, simge) {
+  const L = $('[data-liste]', ic), ara = $('[type=search]', ic), P = acik.veri.projeler;
   // Gizli değerler aramaya girmez: ekranda görünmeyen bir şifre yüzünden kayıt çıkması yanıltır.
-  const l = acik.veri.projeler.map((x, i) => ({ x, i, m: duz([x.ad, uyg(x), x.not, ...x.bolumler.flatMap(b => [TUR[b.tur]?.[0], b.etiket, ...dolu(b).map(d => d.k ? (d.gizli ? '' : d.v) : d.ad + ' ' + (d.gizli ? '' : d.v))])].join(' ')) })).sort((a, b) => a.x.ad.localeCompare(b.x.ad, 'tr', { numeric: true }));
-  const bul = () => { const q = duz(gor.q).split(/\s+/).filter(Boolean); return l.filter(k => q.every(s => k.m.includes(s))); };
-  const ozet = x => { const s = {}; for (const { b } of sirali(x)) s[b.tur] = (s[b.tur] || 0) + 1; return Object.entries(s).map(([t, n]) => h`<span class="cip">${TUR[t]?.[0]}${n > 1 && ` (${n})`}</span>`); };
-  const ayrinti = (x, D) => h`<div class="ksa">${x.not && h`<p class="mt2 uy">${x.not}</p>`}${x.bolumler.length ? h`<div class="bol">${sirali(x).map(({ b, n }) => h`<section class="bl1" data-b="${n}"><div class="bb">${ik(TUR[b.tur][1])}<h3>${TUR[b.tur][0]}${b.etiket && h`<small>${b.etiket}</small>`}</h3><button type="button" class="dg duz kc" data-bd aria-label="${TUR[b.tur][0]} ${bolumAdi(b)} bölümünü düzenle">${ik('kalem')}Düzenle</button></div><dl class="ksd">${dolu(b).map(d => deger(D, d.ad, d.v, d.gizli, !d.gizli && ['adres', 'alan'].includes(d.k) && adres(d.v)))}</dl></section>`)}</div>` : h`<p class="yok">Bu projede henüz bilgi yok. Hosting, veritabanı, e-posta gibi bölümleri tek tek ekle.</p>`}<div class="dgl"><button type="button" class="dg ana" data-be>${ik('arti')}Bölüm ekle</button><button type="button" class="dg" data-duz>${ik('kalem')}Proje adı ve notu</button></div></div>`;
+  const l = P.map((x, i) => ({ x, i, p: duz([x.ad, uyg(x)?.name, x.not].join(' ')), B: sirali(x).map(({ b, n }) => ({ b, n, m: duz([TUR[b.tur][0], b.etiket, ...dolu(b).map(d => d.k ? (d.gizli ? '' : d.v) : d.ad + ' ' + (d.gizli ? '' : d.v))].join(' ')) })) })).sort((a, b) => a.x.ad.localeCompare(b.x.ad, 'tr', { numeric: true })), turler = SIRA.filter(t => P.some(x => x.bolumler.some(b => b.tur === t)));
   const ciz = () => {
-    const s = bul(), D = []; gor.sayfa = Math.max(1, Math.min(gor.sayfa, Math.ceil(s.length / BOY)));
-    yaz(L, h`<p class="tp" role="status">${gor.q.trim() ? `${s.length} sonuç` : `${l.length} proje`}</p>${s.length ? h`<div class="kart ksl">${s.slice((gor.sayfa - 1) * BOY, gor.sayfa * BOY).map(({ x, i }) => { const ac = i === gor.ac, u = uyg(x), alan = x.bolumler.find(b => b.tur === 'alan' && b.alan)?.alan; return h`<article class="${ac ? 'ac' : ''}" data-i="${i}"><button type="button" class="ksk" data-ac aria-expanded="${String(ac)}">${ik(ac ? 'alt' : 'ok')}<span><strong>${x.ad}</strong><small>${[alan, u !== x.ad && u].filter(Boolean).join(', ')}</small></span><span class="cps">${ozet(x)}</span></button>${ac && ayrinti(x, D)}</article>`; })}</div>${sayfala(gor.sayfa, s.length, BOY)}` : h`<p class="yok">Bu aramaya uyan kayıt yok.</p>`}`);
-    degerBagla(L, D); $$('[data-syf]', L).forEach(b => { b.onclick = () => { gor.sayfa = +b.dataset.syf; gor.ac = -1; ciz(); ic.scrollIntoView(); }; });
-    $$('[data-i]', L).forEach(k => {
-      const i = +k.dataset.i; $('[data-ac]', k).onclick = () => { gor.ac = gor.ac === i ? -1 : i; ciz(); const y = $(`[data-i="${i}"]`, L); $('[data-ac]', y).focus({ preventScroll: true }); y.scrollIntoView({ block: 'nearest' }); }; if (i !== gor.ac) return;
-      $('[data-duz]', k).onclick = () => proje(ic, i, apps); $('[data-be]', k).onclick = () => bolumSec(ic, i); $$('[data-b]', k).forEach(s => { $('[data-bd]', s).onclick = () => bolum(ic, i, +s.dataset.b); });
-    });
+    const q = duz(gor.q).split(/\s+/).filter(Boolean), D = [], kart = q.length || gor.tur; let s;
+    if (kart) s = l.flatMap(k => k.B.filter(y => (!gor.tur || y.b.tur === gor.tur) && q.every(w => k.p.includes(w) || y.m.includes(w))).map(y => ({ ...k, ...y }))); else s = l;
+    const bos = q.length && !gor.tur ? l.filter(k => !k.B.length && q.every(w => k.p.includes(w))) : []; gor.sayfa = Math.max(1, Math.min(gor.sayfa, Math.ceil(s.length / BOY))); const d = s.slice((gor.sayfa - 1) * BOY, gor.sayfa * BOY), karo = ({ x, i }) => h`<li><button type="button" data-i="${i}">${simge(x)}<span><strong>${x.ad}</strong><small>${x.bolumler.find(b => b.tur === 'alan' && b.alan)?.alan || (x.bolumler.length ? '' : 'Henüz bilgi yok')}</small></span><span class="cps">${[...new Set(sirali(x).map(y => y.b.tur))].map(t => { const n = x.bolumler.filter(b => b.tur === t).length; return h`<span class="cip">${TUR[t][0]}${n > 1 && ` (${n})`}</span>`; })}</span></button></li>`;
+    yaz($('[data-turler]', ic), h`${[['', 'Projeler'], ...turler.map(t => [t, TUR[t][0]])].map(([t, a]) => h`<button type="button" data-t="${t}" aria-pressed="${String(t === gor.tur)}">${a}</button>`)}`); $$('[data-t]', ic).forEach(b => { b.onclick = () => { gor.tur = b.dataset.t; gor.sayfa = 1; ciz(); }; });
+    yaz(L, h`<p class="tp" role="status">${kart ? `${s.length + bos.length} sonuç` : `${s.length} proje`}</p>${bos.length > 0 && h`<ul class="prj">${bos.map(karo)}</ul>`}${d.length ? kart ? h`<div class="bol">${d.map(y => bolumKarti(D, y.x, y.b, y.i, y.n, true))}</div>` : h`<ul class="prj">${d.map(karo)}</ul>` : !bos.length && h`<div class="kart bst"><p>Bu aramaya uyan kayıt yok.</p></div>`}${sayfala(gor.sayfa, s.length, BOY)}`);
+    degerBagla(L, D); bolumBagla(L, ic); $$('[data-syf]', L).forEach(b => { b.onclick = () => { gor.sayfa = +b.dataset.syf; ciz(); scrollTo(0, 0); }; }); $$('[data-i]', L).forEach(b => { b.onclick = async () => { gor.ac = +b.dataset.i; await liste(ic).catch(hata); scrollTo(0, 0); }; });
   };
-  if (gor.ac >= 0) { let n = bul().findIndex(k => k.i === gor.ac); if (n < 0) { gor.q = ara.value = ''; n = bul().findIndex(k => k.i === gor.ac); } gor.sayfa = Math.floor(n / BOY) + 1; }
-  ara.oninput = () => { gor.q = ara.value; gor.sayfa = 1; gor.ac = -1; ciz(); }; ara.onkeydown = e => { const k = bul()[0]; if (e.key === 'Enter' && k) { gor.ac = k.i; gor.sayfa = 1; ciz(); } };
-  ciz(); if (gor.ac >= 0) $(`[data-i="${gor.ac}"]`, L)?.scrollIntoView({ block: 'nearest' });
+  ara.oninput = () => { gor.q = ara.value; gor.sayfa = 1; ciz(); }; ciz();
 }
 /** Projenin kendisi: adı, bağlı uygulama ve not. Bilgiler bölümlerde durur. */
 function proje(ic, i, apps) {
@@ -107,7 +115,7 @@ const satir = r => h`<div class="ksr" data-r><input data-rl placeholder="Adı" a
 /** Tek bölümün formu. no < 0 ise yeni bölüm eklenir. */
 function bolum(ic, i, no, tur) {
   const P = acik.veri.projeler, x = P[i], b = x.bolumler[no] || { tur, etiket: '', rows: tur === 'diger' ? [{ label: '', value: '', secret: false }] : [] }, A = alanlar(b), surum = acik.surum;
-  const bitti = async (y, m) => { await degistir(P.map((e, n) => n === i ? y : e), surum); gor.ac = i; bildir(m); await liste(ic); };
+  const bitti = async (y, m) => { await degistir(P.map((e, n) => n === i ? y : e), surum); bildir(m); await liste(ic); };
   const d = formPenceresi(TUR[b.tur][0], h`<p class="yok">${x.ad}. Yalnız bildiklerini doldur, boş alanlar görünmez.</p>${A.length ? h`<div class="fy">${A.map(([k, t, , o]) => girdi(k, t, b[k] || '', { maxlength: 1000, autocomplete: 'off', spellcheck: 'false', ...(o ? { placeholder: o } : {}) }))}</div><div class="et">Başka bilgi</div>` : ''}<div data-rows>${(b.rows || []).map(satir)}</div><button type="button" class="dg" data-re>${ik('arti')}Satır ekle</button>${girdi('etiket', 'Bölümün adı (isteğe bağlı)', b.etiket || '', { maxlength: 60, autocomplete: 'off', ip: 'Aynı türden birkaç bölümü ayırmak için. Örneğin: yedek hesap.' })}${no >= 0 && h`<div class="dgl">${dolu(b).length ? h`<button type="button" class="dg" data-tas>${ik('tasi')}Başka bölüme taşı</button>` : ''}<button type="button" class="dg sil" data-sil>Bölümü sil</button></div>`}`, 'Kaydet', async (v, f) => {
     const y = { tur: b.tur, etiket: v.etiket.trim(), rows: $$('[data-r]', f).map(r => ({ label: $('[data-rl]', r).value.trim(), value: $('[data-rv]', r).value, secret: $('[data-rs]', r).checked })).filter(r => r.label || r.value) }; for (const [k, , g] of A) { const s = g ? v[k] : v[k].trim(); if (s) y[k] = s; }
     if (bosMu(y)) throw new Error('En az bir bilgi yaz.'); await bitti({ ...x, bolumler: no < 0 ? [...x.bolumler, y] : x.bolumler.map((e, n) => n === no ? y : e) }, 'Kasa kaydedildi'); });

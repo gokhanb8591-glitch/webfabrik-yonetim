@@ -16,6 +16,7 @@ function yonetim_kur(): void
     $db->exec("CREATE TABLE IF NOT EXISTS admin_roles (user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, super TINYINT NOT NULL DEFAULT 0, perms VARCHAR(500) NOT NULL DEFAULT '', created DATETIME NOT NULL, created_by BIGINT UNSIGNED NULL) $t");
     $db->exec("CREATE TABLE IF NOT EXISTS admin_log (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, at DATETIME NOT NULL, admin_id BIGINT UNSIGNED NULL, action VARCHAR(30) NOT NULL, kind VARCHAR(15) NOT NULL DEFAULT '', target_id BIGINT UNSIGNED NULL, detail VARCHAR(300) NOT NULL DEFAULT '', KEY k_admin (admin_id, id), KEY k_target (kind, target_id)) $t");
     $db->exec("CREATE TABLE IF NOT EXISTS member_notes (user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, note TEXT NOT NULL, updated DATETIME NOT NULL) $t");
+    $db->exec("CREATE TABLE IF NOT EXISTS user_flags (user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, test TINYINT NOT NULL) $t");
     $db->exec("CREATE TABLE IF NOT EXISTS payments (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, day DATE NOT NULL, user_id BIGINT UNSIGNED NULL, app_id INT UNSIGNED NULL, plan VARCHAR(10) NULL, amount INT UNSIGNED NOT NULL, method VARCHAR(10) NOT NULL, note VARCHAR(200) NOT NULL DEFAULT '', admin_id BIGINT UNSIGNED NULL, created DATETIME NOT NULL, KEY k_day (day), KEY k_user (user_id)) $t");
     $db->exec("CREATE TABLE IF NOT EXISTS vault (version INT UNSIGNED NOT NULL PRIMARY KEY, body MEDIUMTEXT NOT NULL, at DATETIME NOT NULL, admin_id BIGINT UNSIGNED NULL) $t");
     $oldu = true;
@@ -163,14 +164,44 @@ function uc_y_yonetici_kaldir(int $id): never
     yanit();
 }
 
+// ---------- Test hesapları ----------
+/** Mağaza incelemesi ve denemelerden kalan hesaplar panelde gerçek üyelere karışmasın diye ayrılır (?test=0). Kural e-postaya bakar, yönetici tek tek değiştirebilir (user_flags). Hesaba ve lisansa dokunmaz. */
+const TEST_SQL = "COALESCE((SELECT tf.test FROM user_flags tf WHERE tf.user_id = u.id), u.email REGEXP '@example[.](com|org|net)$' OR u.email REGEXP '(^|[._+-])test(er|user)?([0-9._+-][^@]*)?@')";
+function test_gizli(): bool { yonetim_kur(); return sorgu('test') === '0'; }
+function test_kosul(): string { return test_gizli() ? ' AND NOT ' . TEST_SQL : ''; }
+/** @return int[] verilen üyelerden test hesabı olanlar */
+function test_olanlar(array $id): array { yonetim_kur(); return $id ? array_map('intval', Wf::q('SELECT u.id FROM users u WHERE u.id IN (' . implode(',', array_map('intval', $id)) . ') AND ' . TEST_SQL)->fetchAll(PDO::FETCH_COLUMN)) : []; }
+function uc_y_uye_test(int $id): never
+{
+    yonetici_sart('uye'); uye_bul($id); $on = !empty(govde()['on']) ? 1 : 0;
+    Wf::q('INSERT INTO user_flags (user_id, test) VALUES (?, ?) ON DUPLICATE KEY UPDATE test = VALUES(test)', [$id, $on]);
+    iz($on ? 'member.test' : 'member.real', 'member', $id);
+    yanit(['test' => (bool) $on]);
+}
+
 // ---------- Üyeler ----------
+/** Üye ve uygulama başına ayrıntı: ilk kullanım, lisansın başlangıcı, açık cihaz, uygulamadaki son giriş ve (yetki varsa) alınan ödeme. Anahtar "üye-uygulama". */
+function erisim_ayrintisi(array $ciftler, bool $odeme): array
+{
+    if (!$ciftler) return [];
+    $uye = implode(',', array_unique(array_map(fn($c) => (int) $c[0], $ciftler))); $r = [];
+    foreach ($ciftler as [$u, $a]) $r["$u-$a"] = ['since' => null, 'licStart' => null, 'devices' => 0, 'lastSeen' => null] + ($odeme ? ['paid' => 0, 'paidDay' => null] : []);
+    foreach (Wf::q("SELECT user_id, app_id, MIN(at) AS ilk, MAX(IF(kind IN ('grant', 'play'), at, NULL)) AS lis FROM events WHERE app_id IS NOT NULL AND user_id IN ($uye) GROUP BY user_id, app_id")->fetchAll() as $x)
+        if (isset($r[$k = $x['user_id'] . '-' . $x['app_id']])) { $r[$k]['since'] = ms($x['ilk']); $r[$k]['licStart'] = ms($x['lis']); }
+    foreach (Wf::q("SELECT s.user_id, p.id AS app_id, COUNT(DISTINCT IF(s.revoked IS NULL, s.device_id, NULL)) AS n, MAX(s.last_seen) AS son FROM sessions s JOIN apps p ON p.slug = s.app WHERE s.user_id IN ($uye) GROUP BY s.user_id, p.id")->fetchAll() as $x)
+        if (isset($r[$k = $x['user_id'] . '-' . $x['app_id']])) { $r[$k]['devices'] = (int) $x['n']; $r[$k]['lastSeen'] = ms($x['son']); }
+    if ($odeme) foreach (Wf::q("SELECT user_id, app_id, SUM(amount) AS t, MAX(day) AS g FROM payments WHERE app_id IS NOT NULL AND user_id IN ($uye) GROUP BY user_id, app_id")->fetchAll() as $x)
+        if (isset($r[$k = $x['user_id'] . '-' . $x['app_id']])) { $r[$k]['paid'] = (int) $x['t']; $r[$k]['paidDay'] = $x['g']; }
+    return $r;
+}
 /** Üye satırlarına uygulama erişimlerini tek sorguyla ekler. */
 function uyeler_gorunum(array $rows): array
 {
     if (!$rows) return [];
     $id = array_map(fn($u) => (int) $u['id'], $rows); $u2 = array_combine($id, $rows); $er = array_fill_keys($id, []);
     foreach (Wf::q('SELECT a.*, p.slug, p.name AS app_name FROM ' . ERISIM_SQL . ' a JOIN apps p ON p.id = a.app_id WHERE a.user_id IN (' . implode(',', $id) . ')')->fetchAll() as $e) $er[(int) $e['user_id']][] = ['appId' => (int) $e['app_id'], 'appName' => $e['app_name']] + erisim_gorunum($u2[(int) $e['user_id']], ['slug' => $e['slug']], $e);
-    return array_map(fn($u) => uye_gorunum($u) + ['access' => $er[(int) $u['id']], 'lastLogin' => ms($u['last_login'])], $rows);
+    $test = test_olanlar($id);
+    return array_map(fn($u) => uye_gorunum($u) + ['test' => in_array((int) $u['id'], $test, true), 'access' => $er[(int) $u['id']], 'lastLogin' => ms($u['last_login'])], $rows);
 }
 /** Arama ve durum süzgeci: [WHERE parçası, değerler]. Durum, durum_hesapla() ile aynı önceliği izler. */
 function uye_suzgeci(): array
@@ -181,7 +212,7 @@ function uye_suzgeci(): array
     $d = ['blocked' => 'u.blocked = 1', 'licensed' => "u.blocked = 0 AND $lis", 'trial' => "u.blocked = 0 AND NOT $lis AND $den", 'expired' => "u.blocked = 0 AND NOT $lis AND NOT $den AND $var", 'none' => "u.blocked = 0 AND NOT $var", 'unverified' => 'u.email_verified IS NULL'][sorgu('state')] ?? null;
     if ($d) $k[] = $d;
     if ((int) sorgu('app')) { $k[] = 'EXISTS (SELECT 1 FROM ' . ERISIM_SQL . ' x WHERE x.user_id = u.id AND x.app_id = ?)'; $p[] = (int) sorgu('app'); }
-    return [implode(' AND ', $k), $p];
+    return [implode(' AND ', $k) . test_kosul(), $p];
 }
 /** Telefondaki uygulama sayfasız çağırır ve son 500 üyeyi alır; panel sayfa sayfa ister (page). */
 function uc_y_uyeler(): never
@@ -189,7 +220,7 @@ function uc_y_uyeler(): never
     yonetici_sart('uye', 'lisans', 'odeme'); [$k, $p] = uye_suzgeci();
     $sira = ['name' => 'u.name, u.id', 'login' => 'u.last_login DESC, u.id DESC'][sorgu('sort')] ?? 'u.created DESC, u.id DESC';
     $rows = Wf::q("SELECT u.* FROM users u WHERE $k ORDER BY $sira" . (isset($_GET['page']) ? sinir() : ' LIMIT 500'), $p)->fetchAll();
-    yanit(['members' => uyeler_gorunum($rows), 'total' => (int) Wf::q("SELECT COUNT(*) FROM users u WHERE $k", $p)->fetchColumn(), 'pageSize' => SAYFA_BOYU]);
+    yanit(['members' => uyeler_gorunum($rows), 'total' => (int) Wf::q("SELECT COUNT(*) FROM users u WHERE $k", $p)->fetchColumn(), 'pageSize' => SAYFA_BOYU] + (test_gizli() ? ['hiddenTest' => (int) Wf::q('SELECT COUNT(*) FROM users u WHERE ' . TEST_SQL)->fetchColumn()] : []));
 }
 function uc_y_uye_disa(): never
 {
@@ -202,6 +233,7 @@ function uc_y_uye(int $id): never
 {
     $ben = yonetici_sart('uye', 'lisans', 'odeme'); $u = uye_bul($id); $r = yetkiler($u); giris_kur();
     $m = uyeler_gorunum([$u])[0] + ['admin' => $r['root'] || (bool) Wf::q('SELECT 1 FROM admin_roles WHERE user_id = ?', [$id])->fetch(), 'google' => (bool) $u['google_sub'], 'apple' => (bool) Wf::q('SELECT 1 FROM apple_logins WHERE user_id = ?', [$id])->fetch(), 'verifiedAt' => ms($u['email_verified']), 'kvkkAt' => ms($u['kvkk_at'])];
+    $ay = erisim_ayrintisi(array_map(fn($a) => [$id, $a['appId']], $m['access']), yetkili($ben, 'odeme')); foreach ($m['access'] as &$a) $a += $ay[$id . '-' . $a['appId']]; unset($a);
     $ek = ['events' => hareket_listesi('e.user_id = ?', [$id], ' LIMIT 100')];
     if (yetkili($ben, 'uye')) $ek += ['note' => (string) (Wf::q('SELECT note FROM member_notes WHERE user_id = ?', [$id])->fetchColumn() ?: ''), 'sessions' => oturumlar($id), 'backup' => uye_yedegi($u)];
     if (yetkili($ben, 'lisans')) $ek += ['siteKeys' => uye_anahtarlari($id)];
@@ -274,18 +306,40 @@ function uc_y_uye_dogrula(int $id): never
 }
 
 // ---------- Lisans takibi ----------
+/** Üye ve uygulama başına bir satır. all bütün satırları, engelli üyeler dahil verir; export=1 sayfasızdır (Excel). */
 function uc_y_lisanslar(): never
 {
-    yonetici_sart('lisans', 'uye'); $s = simdi(); $ay = sonra(30 * 86400);
-    $d = ['active' => "a.lic_end > '$s'", 'expiring' => "a.lic_end > '$s' AND a.lic_end < '$ay'", 'trial' => "a.trial_end > '$s' AND (a.lic_end IS NULL OR a.lic_end <= '$s')", 'lost' => "a.lic_end IS NULL AND a.trial_end <= '$s'", 'expired' => "a.lic_end <= '$s' AND (a.trial_end IS NULL OR a.trial_end <= '$s')"];
-    $don = isset($d[sorgu('state')]) ? sorgu('state') : 'active'; $ek = ''; $p = [];
+    $ben = yonetici_sart('lisans', 'uye'); $s = simdi(); $ay = sonra(30 * 86400); $disa = sorgu('export') === '1'; if ($disa) yonetici_sart('uye');
+    $d = ['active' => "u.blocked = 0 AND a.lic_end > '$s'", 'expiring' => "u.blocked = 0 AND a.lic_end > '$s' AND a.lic_end < '$ay'", 'trial' => "u.blocked = 0 AND a.trial_end > '$s' AND (a.lic_end IS NULL OR a.lic_end <= '$s')", 'lost' => "u.blocked = 0 AND a.lic_end IS NULL AND a.trial_end <= '$s'", 'expired' => "u.blocked = 0 AND a.lic_end <= '$s' AND (a.trial_end IS NULL OR a.trial_end <= '$s')", 'play' => "u.blocked = 0 AND a.lic_end > '$s' AND a.source = 'play'", 'all' => '1 = 1'];
+    $don = isset($d[sorgu('state')]) ? sorgu('state') : 'active'; $ek = test_kosul(); $p = [];
     if ((int) sorgu('app')) { $ek .= ' AND a.app_id = ?'; $p[] = (int) sorgu('app'); }
-    if (($q = sorgu('q')) !== '') { $ek .= ' AND (u.name LIKE ? OR u.club LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)'; array_push($p, ...array_fill(0, 4, benzer($q))); }
-    $kay = ' FROM ' . ERISIM_SQL . ' a JOIN users u ON u.id = a.user_id JOIN apps p ON p.id = a.app_id WHERE u.blocked = 0' . $ek;
-    $say = []; foreach ($d as $k => $kos) $say[$k] = (int) Wf::q("SELECT COUNT(*)$kay AND $kos", $p)->fetchColumn();
-    $sira = ['active' => 'a.lic_end', 'expiring' => 'a.lic_end', 'trial' => 'a.trial_end', 'lost' => 'a.trial_end DESC', 'expired' => 'a.lic_end DESC'][$don];
-    $rows = Wf::q("SELECT a.*, u.name, u.email, u.phone, u.club, p.name AS app_name, p.slug$kay AND {$d[$don]} ORDER BY $sira, a.user_id" . sinir(), $p)->fetchAll();
-    yanit(['counts' => $say, 'total' => $say[$don], 'pageSize' => SAYFA_BOYU, 'rows' => array_map(fn($r) => ['memberId' => (int) $r['user_id'], 'name' => $r['name'], 'email' => $r['email'], 'phone' => $r['phone'], 'club' => $r['club'], 'appId' => (int) $r['app_id'], 'app' => $r['app_name'], 'plan' => $r['plan'], 'licEnd' => ms($r['lic_end']), 'trialEnd' => ms($r['trial_end'])], $rows)]);
+    if (($q = sorgu('q')) !== '') { $ek .= ' AND (u.name LIKE ? OR u.club LIKE ? OR u.city LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)'; array_push($p, ...array_fill(0, 5, benzer($q))); }
+    $kay = ' FROM ' . ERISIM_SQL . ' a JOIN users u ON u.id = a.user_id JOIN apps p ON p.id = a.app_id WHERE 1 = 1' . $ek;
+    $say = Wf::q('SELECT ' . implode(', ', array_map(fn($k, $kos) => "COALESCE(SUM($kos), 0) AS `$k`", array_keys($d), $d)) . $kay, $p)->fetch(PDO::FETCH_ASSOC); $say = array_map('intval', $say);
+    $sira = ['name' => 'u.name, u.id', 'seen' => 'u.last_login DESC, u.id'][sorgu('sort')] ?? ['active' => 'a.lic_end', 'expiring' => 'a.lic_end', 'play' => 'a.lic_end', 'trial' => 'a.trial_end', 'lost' => 'a.trial_end DESC', 'expired' => 'a.lic_end DESC', 'all' => "(a.lic_end > '$s') DESC, (a.trial_end > '$s') DESC, IF(a.lic_end > '$s', a.lic_end, a.trial_end)"][$don];
+    $rows = Wf::q("SELECT a.*, u.name, u.email, u.phone, u.club, u.city, u.role, u.blocked, u.last_login, p.name AS app_name, p.slug, p.max_devices$kay AND {$d[$don]} ORDER BY $sira, a.user_id" . ($disa ? ' LIMIT 20000' : sinir()), $p)->fetchAll();
+    $ay = erisim_ayrintisi(array_map(fn($r) => [$r['user_id'], $r['app_id']], $rows), yetkili($ben, 'odeme')); $test = test_olanlar(array_column($rows, 'user_id'));
+    if ($disa) iz('lic.export', '', null, count($rows) . ' satır');
+    yanit(['counts' => $say, 'total' => $say[$don], 'pageSize' => SAYFA_BOYU, 'rows' => array_map(fn($r) => ['memberId' => (int) $r['user_id'], 'name' => $r['name'], 'email' => $r['email'], 'phone' => $r['phone'], 'club' => $r['club'], 'city' => $r['city'], 'role' => $r['role'], 'appId' => (int) $r['app_id'], 'app' => $r['app_name'], 'plan' => $r['plan'], 'source' => $r['source'], 'state' => durum_hesapla($r, $r),
+        'licEnd' => ms($r['lic_end']), 'trialEnd' => ms($r['trial_end']), 'lastLogin' => ms($r['last_login']), 'maxDevices' => (int) $r['max_devices'], 'test' => in_array((int) $r['user_id'], $test, true)] + $ay[$r['user_id'] . '-' . $r['app_id']], $rows)]);
+}
+/** Seçilen lisansları aynı süreyle açar ya da uzatır. Play aboneliği ve süresiz lisans atlanır; ödeme yazılmaz. */
+function uc_y_lisans_toplu(): never
+{
+    $ben = yonetici_sart('lisans'); $g = govde(); $l = is_array($g['items'] ?? null) ? $g['items'] : []; $plan = is_string($g['plan'] ?? null) ? $g['plan'] : '';
+    if (!$l || count($l) > 200 || !isset(PLANLAR[$plan])) throw new Hata('hata.alan', 400, ['plan']);
+    $n = 0; $atla = 0; $gor = []; $db = Wf::db(); $db->beginTransaction();
+    try {
+        foreach ($l as $x) {
+            $u = Wf::q('SELECT * FROM users WHERE id = ?', [(int) ($x['memberId'] ?? 0)])->fetch(); $a = Wf::q('SELECT * FROM apps WHERE id = ?', [(int) ($x['appId'] ?? 0)])->fetch(); $k = ($u['id'] ?? '') . '-' . ($a['id'] ?? '');
+            if (!$u || !$a || isset($gor[$k])) { $atla++; continue; }
+            $gor[$k] = 1; $e = erisim((int) $u['id'], (int) $a['id']);
+            if ($e && gelecekte($e['lic_end']) && ($e['source'] === 'play' || $e['plan'] === 'life')) { $atla++; continue; }
+            lisans_ver($ben, $u, $a, ['plan' => $plan]); $n++;
+        }
+        $db->commit();
+    } catch (Throwable $h) { $db->rollBack(); throw $h; }
+    yanit(['done' => $n, 'skipped' => $atla]);
 }
 
 // ---------- Tahsilat ----------
@@ -306,7 +360,7 @@ function odeme_yaz(array $o, ?int $uye, ?int $uyg, ?string $plan, int $yonetici)
 }
 function odeme_listesi(string $k, array $p, string $sinir): array
 {
-    return array_map(fn($r) => ['id' => (int) $r['id'], 'day' => $r['day'], 'amount' => (int) $r['amount'], 'method' => $r['method'], 'plan' => $r['plan'], 'note' => $r['note'], 'memberId' => $r['user_id'] ? (int) $r['user_id'] : null, 'member' => $r['uye'], 'app' => $r['uyg'], 'by' => $r['yon']],
+    return array_map(fn($r) => ['id' => (int) $r['id'], 'day' => $r['day'], 'amount' => (int) $r['amount'], 'method' => $r['method'], 'plan' => $r['plan'], 'note' => $r['note'], 'memberId' => $r['user_id'] ? (int) $r['user_id'] : null, 'member' => $r['uye'], 'appId' => $r['app_id'] ? (int) $r['app_id'] : null, 'app' => $r['uyg'], 'by' => $r['yon']],
         Wf::q("SELECT o.*, u.name AS uye, p.name AS uyg, y.name AS yon FROM payments o LEFT JOIN users u ON u.id = o.user_id LEFT JOIN apps p ON p.id = o.app_id LEFT JOIN users y ON y.id = o.admin_id WHERE $k ORDER BY o.day DESC, o.id DESC$sinir", $p)->fetchAll());
 }
 function uc_y_odemeler(): never
@@ -315,14 +369,14 @@ function uc_y_odemeler(): never
     if (preg_match('/^\d{4}-\d\d$/', sorgu('month'))) { $k .= " AND DATE_FORMAT(o.day, '%Y-%m') = ?"; $p[] = sorgu('month'); }
     if ((int) sorgu('app')) { $k .= ' AND o.app_id = ?'; $p[] = (int) sorgu('app'); }
     $t = Wf::q("SELECT COUNT(*) AS n, COALESCE(SUM(o.amount), 0) AS s FROM payments o WHERE $k", $p)->fetch();
-    yanit(['payments' => odeme_listesi($k, $p, sinir()), 'total' => (int) $t['n'], 'sum' => (int) $t['s'], 'pageSize' => SAYFA_BOYU, 'months' => ay_toplamlari()]);
+    yanit(['payments' => odeme_listesi($k, $p, sinir()), 'total' => (int) $t['n'], 'sum' => (int) $t['s'], 'pageSize' => SAYFA_BOYU, 'months' => ay_toplamlari((int) sorgu('app'))]);
 }
 /** Son 12 ay; ödeme girilmeyen ay 0 görünür. */
-function ay_toplamlari(): array
+function ay_toplamlari(int $uyg = 0): array
 {
     $bas = new DateTimeImmutable('first day of this month', new DateTimeZone('Europe/Istanbul')); $r = [];
     for ($i = 11; $i >= 0; $i--) $r[$bas->modify("-$i months")->format('Y-m')] = 0;
-    foreach (Wf::q("SELECT DATE_FORMAT(day, '%Y-%m') AS ay, SUM(amount) AS s FROM payments WHERE day >= ? GROUP BY ay", [array_key_first($r) . '-01'])->fetchAll() as $x) if (isset($r[$x['ay']])) $r[$x['ay']] = (int) $x['s'];
+    foreach (Wf::q("SELECT DATE_FORMAT(day, '%Y-%m') AS ay, SUM(amount) AS s FROM payments WHERE day >= ?" . ($uyg ? ' AND app_id = ?' : '') . ' GROUP BY ay', [array_key_first($r) . '-01', ...($uyg ? [$uyg] : [])])->fetchAll() as $x) if (isset($r[$x['ay']])) $r[$x['ay']] = (int) $x['s'];
     return array_map(fn($k, $v) => ['k' => $k, 'n' => $v], array_keys($r), $r);
 }
 function uc_y_odeme_ekle(): never
@@ -354,35 +408,39 @@ function uc_y_istatistik(): never
     };
     $g3 = fn(string $a) => "DATE(DATE_ADD($a, INTERVAL 3 HOUR)) AS g, COUNT(*) AS n";
     if (yetkili($ben, 'uye') || yetkili($ben, 'lisans')) {
-        $r['signups'] = $seri('SELECT ' . $g3('created') . ' FROM users WHERE created >= ? GROUP BY g', [$utc]);
-        $r['trials'] = $seri('SELECT ' . $g3('at') . " FROM events WHERE kind = 'trial' AND at >= ? GROUP BY g", [$utc]);
-        $r['licences'] = $seri('SELECT ' . $g3('at') . " FROM events WHERE kind IN ('grant', 'extend') AND at >= ? GROUP BY g", [$utc]);
-        $r['apps'] = array_map(fn($x) => ['id' => (int) $x['id'], 'name' => $x['name'], 'licensed' => (int) $x['l'], 'trial' => (int) $x['t'], 'ended' => (int) $x['b']], Wf::q('SELECT p.id, p.name, COALESCE(SUM(a.lic_end > ?), 0) AS l, COALESCE(SUM(a.trial_end > ? AND (a.lic_end IS NULL OR a.lic_end <= ?)), 0) AS t,
-            COALESCE(SUM((a.lic_end IS NULL OR a.lic_end <= ?) AND (a.trial_end IS NULL OR a.trial_end <= ?)), 0) AS b FROM apps p LEFT JOIN (SELECT x.* FROM ' . ERISIM_SQL . ' x JOIN users u ON u.id = x.user_id AND u.blocked = 0) a ON a.app_id = p.id GROUP BY p.id, p.name ORDER BY l DESC, p.name', [$s, $s, $s, $s, $s])->fetchAll());
-        // Karşılaştırma için: bir önceki aynı uzunluktaki dönemin toplamları ve bu dönemde uygulama başına başlayan deneme ile lisans.
-        $once = $bas->modify("-$gun days")->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'); $say = fn(string $sql) => (int) Wf::q($sql, [$once, $utc])->fetchColumn();
-        $r['previous'] = ['signups' => $say('SELECT COUNT(*) FROM users WHERE created >= ? AND created < ?'), 'trials' => $say("SELECT COUNT(*) FROM events WHERE kind = 'trial' AND at >= ? AND at < ?"), 'licences' => $say("SELECT COUNT(*) FROM events WHERE kind IN ('grant', 'extend') AND at >= ? AND at < ?")];
-        $yeni = []; foreach (Wf::q("SELECT app_id, SUM(kind = 'trial') AS t, SUM(kind IN ('grant', 'extend')) AS l FROM events WHERE at >= ? AND app_id IS NOT NULL GROUP BY app_id", [$utc])->fetchAll() as $x) $yeni[(int) $x['app_id']] = $x;
+        // app verilirse her sayı o uygulamanındır: "yeni üye", uygulamayı o gün ilk kez kullanan kişidir. test=0 test hesaplarını saymaz.
+        $uyg = (int) sorgu('app'); $t = test_kosul(); $olay = fn(string $tur) => "SELECT e.at AS z FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE e.kind IN ($tur)" . ($uyg ? " AND e.app_id = $uyg" : '') . $t;
+        $kay = ['signups' => $uyg ? "SELECT MIN(e.at) AS z FROM events e JOIN users u ON u.id = e.user_id WHERE e.app_id = $uyg$t GROUP BY e.user_id" : "SELECT u.created AS z FROM users u WHERE 1 = 1$t", 'trials' => $olay("'trial'"), 'licences' => $olay("'grant', 'extend', 'play'")];
+        $once = $bas->modify("-$gun days")->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+        foreach ($kay as $k => $sql) { $r[$k] = $seri('SELECT ' . $g3('k.z') . " FROM ($sql) k WHERE k.z >= ? GROUP BY g", [$utc]); $r['previous'][$k] = (int) Wf::q("SELECT COUNT(*) FROM ($sql) k WHERE k.z >= ? AND k.z < ?", [$once, $utc])->fetchColumn(); }
+        $ay = sonra(30 * 86400); $lis = "a.lic_end > '$s'"; $den = "a.trial_end > '$s' AND NOT COALESCE($lis, 0)";
+        $r['apps'] = array_map(fn($x) => ['id' => (int) $x['id'], 'name' => $x['name'], 'slug' => $x['slug']] + array_map('intval', array_diff_key($x, ['id' => 1, 'name' => 1, 'slug' => 1])), Wf::q("SELECT p.id, p.name, p.slug, COUNT(a.user_id) AS members, COALESCE(SUM($lis), 0) AS licensed, COALESCE(SUM($den), 0) AS trial, COALESCE(SUM(a.user_id IS NOT NULL AND NOT COALESCE($lis, 0) AND NOT COALESCE(a.trial_end > '$s', 0)), 0) AS ended,
+            COALESCE(SUM($lis AND a.lic_end < '$ay'), 0) AS expiring, COALESCE(SUM($lis AND a.source = 'play'), 0) AS play FROM apps p LEFT JOIN (SELECT x.* FROM " . ERISIM_SQL . " x JOIN users u ON u.id = x.user_id AND u.blocked = 0$t) a ON a.app_id = p.id GROUP BY p.id, p.name, p.slug ORDER BY members DESC, p.name")->fetchAll(PDO::FETCH_ASSOC));
+        $yeni = []; foreach (Wf::q("SELECT e.app_id, SUM(e.kind = 'trial') AS t, SUM(e.kind IN ('grant', 'extend', 'play')) AS l FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE e.at >= ? AND e.app_id IS NOT NULL$t GROUP BY e.app_id", [$utc])->fetchAll() as $x) $yeni[(int) $x['app_id']] = $x;
         foreach ($r['apps'] as &$a) { $a['newTrials'] = (int) ($yeni[$a['id']]['t'] ?? 0); $a['newLicences'] = (int) ($yeni[$a['id']]['l'] ?? 0); } unset($a);
-        $r['unverified'] = (int) Wf::q('SELECT COUNT(*) FROM users WHERE email_verified IS NULL')->fetchColumn();
+        $r['members'] = (int) Wf::q("SELECT COUNT(*) FROM users u WHERE 1 = 1$t")->fetchColumn();
+        $r['unverified'] = (int) Wf::q("SELECT COUNT(*) FROM users u WHERE u.email_verified IS NULL$t")->fetchColumn();
         $r['active'] = (int) Wf::q('SELECT COUNT(DISTINCT user_id) FROM sessions WHERE last_seen >= ?', [$utc])->fetchColumn();
+        $r['testAccounts'] = (int) Wf::q('SELECT COUNT(*) FROM users u WHERE ' . TEST_SQL)->fetchColumn();
     }
-    if (yetkili($ben, 'odeme')) $r['revenue'] = ay_toplamlari();
+    if (yetkili($ben, 'odeme')) $r['revenue'] = ay_toplamlari((int) sorgu('app'));
     yanit($r);
 }
 
 // ---------- Kayıtlar ----------
 function hareket_listesi(string $k, array $p, string $sinir): array
 {
-    return array_map(fn($r) => ['at' => ms($r['at']), 'type' => $r['kind'], 'text' => Wf::metin('hareket.' . $r['kind']), 'note' => $r['note'], 'memberId' => $r['user_id'] ? (int) $r['user_id'] : null, 'member' => $r['user_name'], 'app' => $r['app_name']],
+    return array_map(fn($r) => ['at' => ms($r['at']), 'type' => $r['kind'], 'text' => Wf::metin('hareket.' . $r['kind']), 'note' => $r['note'], 'memberId' => $r['user_id'] ? (int) $r['user_id'] : null, 'member' => $r['user_name'], 'appId' => $r['app_id'] ? (int) $r['app_id'] : null, 'app' => $r['app_name']],
         Wf::q("SELECT e.*, u.name AS user_name, p.name AS app_name FROM events e LEFT JOIN users u ON u.id = e.user_id LEFT JOIN apps p ON p.id = e.app_id WHERE $k ORDER BY e.id DESC$sinir", $p)->fetchAll());
 }
 /** Üye hareketleri. Telefondaki uygulama sayfasız çağırır, son 100 kaydı alır. */
 function uc_y_hareketler(): never
 {
     yonetici_sart('kayit', 'uye', 'lisans'); $k = '1 = 1'; $p = [];
-    if (sorgu('kind') !== '') { $k = 'e.kind = ?'; $p[] = sorgu('kind'); }
-    yanit(['events' => hareket_listesi($k, $p, isset($_GET['page']) ? sinir() : ' LIMIT 100'), 'total' => (int) Wf::q("SELECT COUNT(*) FROM events e WHERE $k", $p)->fetchColumn(), 'pageSize' => SAYFA_BOYU]);
+    if (sorgu('kind') !== '') { $k .= ' AND e.kind = ?'; $p[] = sorgu('kind'); }
+    if ((int) sorgu('app')) { $k .= ' AND e.app_id = ?'; $p[] = (int) sorgu('app'); }
+    if (test_gizli()) $k .= ' AND (u.id IS NULL OR NOT ' . TEST_SQL . ')';
+    yanit(['events' => hareket_listesi($k, $p, isset($_GET['page']) ? sinir() : ' LIMIT 100'), 'total' => (int) Wf::q("SELECT COUNT(*) FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE $k", $p)->fetchColumn(), 'pageSize' => SAYFA_BOYU]);
 }
 function uc_y_kayitlar(): never
 {

@@ -1,5 +1,5 @@
 /* Site içeriği, görseller ve siteden gelen mesajlar. Formlar sunucudan gelen şemadan çizilir (sunucu/api/src/site-sema.php). */
-import { st, $, $$, h, yaz, ik, an, Ham, api, bildir, hata, is, pencere, sor, wa, baslik as ustBaslik } from './cekirdek.js';
+import { st, $, $$, h, yaz, ik, an, Ham, api, bildir, hata, is, pencere, sor, wa, siteMenu, baslik as ustBaslik } from './cekirdek.js';
 
 // ---------- Mesajlar ----------
 export async function mesajlar(ic, [id]) {
@@ -7,14 +7,14 @@ export async function mesajlar(ic, [id]) {
   if (id && x) {
     if (x.state === 'new') { x.state = 'read'; api('PUT', '/admin/messages/' + x.id, { state: 'read' }).then(() => st.sayac(M.filter(m => m.state === 'new').length)).catch(hata); }
     const cevap = `Merhaba ${x.name}, WebFabrik sitesinden yazdığınız mesaj için dönüyorum.`;
-    yaz(ic, h`<a class="gr" href="#mesajlar">${ik('geri')}Mesajlar</a><div class="bs"><div><h1>${x.name}</h1><p>${an(x.at)}${x.topic && `, ${x.topic}`}</p></div></div><div class="kart ms"><p class="mt">${x.text}</p><div class="dgl">${x.phone && h`<a class="dg ana" target="_blank" rel="noopener" href="${wa(x.phone, cevap)}">WhatsApp'tan cevapla</a><a class="dg" href="tel:${x.phone.replace(/[^0-9+]/g, '')}">Ara: ${x.phone}</a>`}${x.email && h`<a class="dg" href="mailto:${x.email}?subject=${encodeURIComponent('WebFabrik')}&body=${encodeURIComponent(cevap)}">E-posta: ${x.email}</a>`}</div></div>
+    yaz(ic, h`<div class="bs"><a class="gr" href="#mesajlar">${ik('geri')}Mesajlar</a><div class="bsu"><div><h1>${x.name}</h1><p>${an(x.at)}${x.topic && `, ${x.topic}`}</p></div></div></div><div class="kart ms"><p class="mt">${x.text}</p><div class="dgl">${x.phone && h`<a class="dg ana" target="_blank" rel="noopener" href="${wa(x.phone, cevap)}">WhatsApp'tan cevapla</a><a class="dg" href="tel:${x.phone.replace(/[^0-9+]/g, '')}">Ara: ${x.phone}</a>`}${x.email && h`<a class="dg" href="mailto:${x.email}?subject=${encodeURIComponent('WebFabrik')}&body=${encodeURIComponent(cevap)}">E-posta: ${x.email}</a>`}</div></div>
       <div class="kart"><label class="al">Kendine not (yalnız sen görürsün)<textarea rows="3" maxlength="1000">${x.note}</textarea></label><div class="dgl"><button type="button" class="dg ana" data-not>Notu kaydet</button><button type="button" class="dg" data-bitti>${x.state === 'done' ? 'Yeniden aç' : 'İşi bitti olarak işaretle'}</button><button type="button" class="dg sil" data-sil>Mesajı sil</button></div></div>`);
     is($('[data-not]', ic), async () => { await api('PUT', '/admin/messages/' + x.id, { note: $('textarea', ic).value }); bildir('Not kaydedildi'); });
     is($('[data-bitti]', ic), async () => { await api('PUT', '/admin/messages/' + x.id, { state: x.state === 'done' ? 'read' : 'done', note: $('textarea', ic).value }); location.hash = 'mesajlar'; });
     is($('[data-sil]', ic), async () => { if (!await sor('Mesaj silinsin mi?', 'Silinen mesaj geri gelmez.', 'Sil')) return; await api('DELETE', '/admin/messages/' + x.id); bildir('Mesaj silindi'); location.hash = 'mesajlar'; });
     return;
   }
-  yaz(ic, h`${ustBaslik('Mesajlar', 'Sitedeki iletişim formundan yazanlar. Yeni mesaj gelince sana e-posta da gelir.')}${M.length ? h`<ul class="sr kart">${M.map(m => h`<li><a href="#mesajlar/${m.id}" class="${m.state === 'new' ? 'yeni' : ''}"><span><strong>${m.name}</strong><small>${m.topic && m.topic + ': '}${m.text.slice(0, 120)}</small></span><span class="sg">${m.state !== 'read' && h`<span class="rz ${m.state === 'new' ? 'sari' : 'iyi'}">${m.state === 'new' ? 'Yeni' : 'Bitti'}</span>`}<small>${an(m.at)}</small></span></a></li>`)}</ul>` : h`<div class="kart bos"><p>Henüz mesaj yok.</p><a class="dg" href="/iletisim/" target="_blank" rel="noopener">Formu aç</a></div>`}`);
+  yaz(ic, h`${ustBaslik('Mesajlar', 'Sitedeki iletişim formundan yazanlar. Yeni mesaj gelince sana e-posta da gelir.', '', siteMenu('mesajlar'))}${M.length ? h`<ul class="sr kart">${M.map(m => h`<li><a href="#mesajlar/${m.id}" class="${m.state === 'new' ? 'yeni' : ''}"><span><strong>${m.name}</strong><small>${m.topic && m.topic + ': '}${m.text.slice(0, 120)}</small></span><span class="sg">${m.state !== 'read' && h`<span class="rz ${m.state === 'new' ? 'sari' : 'iyi'}">${m.state === 'new' ? 'Yeni' : 'Bitti'}</span>`}<small>${an(m.at)}</small></span></a></li>`)}</ul>` : h`<div class="kart bos"><p>Henüz mesaj yok.</p><a class="dg" href="/iletisim/" target="_blank" rel="noopener">Formu aç</a></div>`}`);
 }
 
 // ---------- Görsel seçme ----------
@@ -36,7 +36,7 @@ const SAYFA = { cozumler: '/cozumler/', uygulamalar: '/uygulamalar/', genel: '/i
 let D = null;       // düzenlenen bölümün kopyası: { k, v }
 export async function siteEkrani(ic, [k, sira]) {
   st.S ||= await api('GET', '/admin/site');
-  if (!k || !st.S.schema[k]) { D = null; return yaz(ic, h`${ustBaslik('Site içeriği', 'Sitede görünen yazılar, fotoğraflar ve listeler. Kaydedince hemen yayına girer.', h`<a class="dg" href="/" target="_blank" rel="noopener">${ik('dis')}Siteyi aç</a>`)}<ul class="bolum">${Object.entries(st.S.schema).map(([b, s]) => h`<li><a href="#site/${b}"><strong>${s.ad}</strong><span>${s.ipucu}</span></a></li>`)}</ul>`); }
+  if (!k || !st.S.schema[k]) { D = null; return yaz(ic, h`${ustBaslik('Site içeriği', 'Sitede görünen yazılar, fotoğraflar ve listeler. Kaydedince hemen yayına girer.', h`<a class="dg" href="/" target="_blank" rel="noopener">${ik('dis')}Siteyi aç</a>`, siteMenu('site'))}<ul class="bolum">${Object.entries(st.S.schema).map(([b, s]) => h`<li><a href="#site/${b}"><strong>${s.ad}</strong><span>${s.ipucu}</span></a></li>`)}</ul>`); }
   if (!D || D.k !== k || !st.kirli) D = { k, v: structuredClone(st.S.content[k]) };
   const sema = st.S.schema[k], ana = sema.alanlar.liste, L = D.v.liste;
   let apps = []; if (k === 'uygulamalar') apps = (await api('GET', '/admin/apps')).apps;
@@ -44,7 +44,7 @@ export async function siteEkrani(ic, [k, sira]) {
   let i = sira == null ? -1 : sira === 'yeni' ? L.length : +sira, yeniOge = false; if (sira === 'yeni') { L.push(bosOge()); yeniOge = true; } if (sira != null && !L?.[i]) return void (location.hash = 'site/' + k);
   const oge = i >= 0 ? L[i] : null, onYol = oge && TEK[k] ? (oge.slug && oge.gorunur ? TEK[k] + oge.slug + '/' : TEK[k] === '/sayfa/' ? '/' : TEK[k]) : SAYFA[k] || '/';
   const baslik = oge ? (yeniOge ? ana.tek + ' ekle' : oge.ad) : sema.ad;
-  yaz(ic, h`<a class="gr" href="#site${oge ? '/' + k : ''}">${ik('geri')}${oge ? sema.ad : 'Site içeriği'}</a><div class="bs"><div><h1>${baslik}</h1>${!oge && h`<p>${sema.ipucu}</p>`}</div></div><div class="ds"><form class="kart fr" novalidate></form><div class="on"><div class="onb"><span>Sitedeki hâli</span><a href="${onYol}" target="_blank" rel="noopener">${ik('dis')}Yeni sekmede aç</a></div><iframe title="Sitenin şu anki hâli"></iframe></div></div><div class="kb"><button type="button" class="dg ana" data-kay>Kaydet ve yayınla</button>${!oge && h`<button type="button" class="dg" data-gec>${ik('saat')}Önceki hâller</button>`}<span class="kd" role="status"></span></div>`);
+  yaz(ic, h`<div class="bs"><a class="gr" href="#site${oge ? '/' + k : ''}">${ik('geri')}${oge ? sema.ad : 'Site içeriği'}</a><div class="bsu"><div><h1>${baslik}</h1>${!oge && h`<p>${sema.ipucu}</p>`}</div></div></div><div class="ds"><form class="kart fr" novalidate></form><div class="on"><div class="onb"><span>Sitedeki hâli</span><a href="${onYol}" target="_blank" rel="noopener">${ik('dis')}Yeni sekmede aç</a></div><iframe title="Sitenin şu anki hâli"></iframe></div></div><div class="kb"><button type="button" class="dg ana" data-kay>Kaydet ve yayınla</button>${!oge && h`<button type="button" class="dg" data-gec>${ik('saat')}Önceki hâller</button>`}<span class="kd" role="status"></span></div>`);
   const f = $('form', ic), on = $('iframe', ic); if (matchMedia('(min-width:1180px)').matches) on.src = onYol;
   const isaret = () => { st.kirli = true; $('.kd', ic).textContent = 'Kaydedilmedi'; }; if (st.kirli) isaret(); if (yeniOge) st.kirli = true;
   form(f, oge ? ana.alanlar : sema.alanlar, oge || D.v, isaret, { k, apps });
