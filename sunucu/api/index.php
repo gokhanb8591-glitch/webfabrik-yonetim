@@ -42,7 +42,7 @@ function tani(): array
     $p = Wf::$ayar['posta'] ?? []; $g = Wf::$gunluk;
     $satirlar = $g && is_file($g) ? array_slice(file($g, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [], -15) : [];
     return ['php' => PHP_VERSION, 'mail' => function_exists('mail'), 'openssl' => extension_loaded('openssl'), 'gonderen' => $p['gonderen'] ?? '', 'yoneticiler' => Wf::$ayar['yoneticiler'] ?? [],
-        'smtp' => empty($p['smtp']['host']) ? null : ['host' => $p['smtp']['host'], 'port' => (int) ($p['smtp']['port'] ?? 465), 'user' => $p['smtp']['user'] ?? ''], 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'btt' => Wf::$ayar['btt_db']['name'] ?? null, 'giris' => ['google' => Wf::$ayar['google_istemciler'][0] ?? '', 'apple' => Wf::$ayar['apple']['servis'] ?? ''], 'gunluk' => $satirlar];
+        'smtp' => empty($p['smtp']['host']) ? null : ['host' => $p['smtp']['host'], 'port' => (int) ($p['smtp']['port'] ?? 465), 'user' => $p['smtp']['user'] ?? ''], 'kurulu' => kurulu_surum_guvenli() >= WF_SURUM, 'btt' => Wf::$ayar['btt_db']['name'] ?? null, 'giris' => ['google' => Wf::$ayar['google_istemciler'][0] ?? '', 'apple' => Wf::$ayar['apple']['servis'] ?? ''], 'gunluk' => $satirlar];
 }
 /** E-posta ayarını yazar ve yöneticiye deneme e-postası gönderir. smtpHost boşsa PHP mail() kullanılır. Şifre boş bırakılırsa eskisi kalır. */
 function posta_ayarla(string $yol): never
@@ -122,7 +122,7 @@ if ($kaynak !== '' && in_array($kaynak, Wf::$ayar['izinli_kaynaklar'] ?? [], tru
 if ($yontem === 'OPTIONS') { http_response_code(204); exit; }
 
 // Kurulum ve durum, tablolar olmadan da çalışır.
-if ($yol === '/v1/durum' && $yontem === 'GET') { site_gecici_kaldir(); yanit(['surum' => WF_SURUM, 'ayar' => true, 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'zaman' => time() * 1000]); }
+if ($yol === '/v1/durum' && $yontem === 'GET') { site_gecici_kaldir(); yanit(['surum' => WF_SURUM, 'ayar' => true, 'kurulu' => kurulu_surum_guvenli() >= WF_SURUM, 'zaman' => time() * 1000]); }
 if ($yol === '/v1/kurulum/tani' && $yontem === 'POST') { kurulum_sahibi(); yanit(['tani' => tani()]); }
 if ($yol === '/v1/kurulum/posta' && $yontem === 'POST') posta_ayarla($ayarYolu);
 if ($yol === '/v1/kurulum/btt' && $yontem === 'POST') btt_ayarla($ayarYolu);

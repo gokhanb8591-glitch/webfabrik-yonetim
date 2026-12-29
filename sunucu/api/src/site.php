@@ -39,6 +39,8 @@ function site_icerik(): array
     try {
         foreach (Wf::q('SELECT k, body FROM site_content')->fetchAll() as $s) if (isset($r[$s['k']]) && is_array($j = json_decode($s['body'], true))) $r[$s['k']] = array_replace($r[$s['k']], $j);
     } catch (Throwable $e) { /* tablo yok ya da veritabanına ulaşılamıyor: ilk hâl gösterilir */ }
+    // Google Play'e yazılan adresler hep açık kalmalı: "Sayfalar" bölümü bunlar eklenmeden önce kaydedildiyse sona eklenir. Panelden gizlenebilir.
+    foreach (site_varsayilan()['sayfalar']['liste'] as $s) if (str_starts_with($s['slug'], 'taktik-tahtam-') && !in_array($s['slug'], array_column($r['sayfalar']['liste'], 'slug'), true)) $r['sayfalar']['liste'][] = $s;
     return $r;
 }
 
