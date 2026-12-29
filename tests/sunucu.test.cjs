@@ -46,7 +46,7 @@ if (CFG) test('e-posta: gönderilemese de üyelik açılır ve neden günlüğe 
 });
 else test('kurulum: anahtarsız olmaz; anahtarla tablolar kurulur; yeniden çalıştırılabilir', async () => {
   assert.equal((await ok('GET', '/v1/durum')).kurulu, false); await fail(500, 'hata.kurulum_yok', 'POST', '/v1/auth/login', { email: 'a@b.co', password: 'x' });
-  await fail(403, 'hata.kurulum_anahtari', 'POST', '/v1/kurulum', { anahtar: 'yanlis' }); assert.equal((await ok('POST', '/v1/kurulum', { anahtar: 'test-kurulum-anahtari-123' })).surum, 1); await ok('POST', '/v1/kurulum', { anahtar: 'test-kurulum-anahtari-123' }); assert.equal((await ok('GET', '/v1/durum')).kurulu, true);
+  await fail(403, 'hata.kurulum_anahtari', 'POST', '/v1/kurulum', { anahtar: 'yanlis' }); assert.equal((await ok('POST', '/v1/kurulum', { anahtar: 'test-kurulum-anahtari-123' })).surum, 2); await ok('POST', '/v1/kurulum', { anahtar: 'test-kurulum-anahtari-123' }); assert.equal((await ok('GET', '/v1/durum')).kurulu, true);
 });
 test('yol ve yetki: olmayan adres 404, yanlış yöntem 405, girişsiz 401, kaynak klasörü kapalı', async () => {
   await fail(404, 'hata.bulunamadi', 'GET', '/v1/yok'); const k = await fetch(API + '/kurulum.html'); assert.equal(k.status, 200); assert((await k.text()).includes('WebFabrik API kurulumu')); await fail(405, 'hata.yontem', 'GET', '/v1/auth/login'); await fail(401, 'hata.oturum', 'GET', '/v1/me'); await fail(401, 'hata.oturum', 'GET', '/v1/admin/members', null, 'f'.repeat(64));
