@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/src/cekirdek.php';
 require __DIR__ . '/src/uclar.php';
+require __DIR__ . '/src/play.php';
 
 Wf::$metin = require __DIR__ . '/src/metin.php';
 
@@ -115,6 +116,8 @@ if ($kaynak !== '' && in_array($kaynak, Wf::$ayar['izinli_kaynaklar'] ?? [], tru
 }
 if ($yontem === 'OPTIONS') { http_response_code(204); exit; }
 
+tablolari_guncelle();
+
 // Kurulum ve durum, tablolar olmadan da çalışır.
 if ($yol === '/v1/durum' && $yontem === 'GET') yanit(['surum' => WF_SURUM, 'ayar' => true, 'kurulu' => kurulu_surum_guvenli() === WF_SURUM, 'zaman' => time() * 1000]);
 if ($yol === '/v1/kurulum/tani' && $yontem === 'POST') { kurulum_sahibi(); yanit(['tani' => tani()]); }
@@ -140,6 +143,7 @@ $rotalar = [
     ['GET', '#^/v1/apps/([a-z0-9-]+)$#', 'uc_uygulama'],
     ['GET', '#^/v1/apps/([a-z0-9-]+)/status$#', 'uc_erisim'],
     ['POST', '#^/v1/apps/([a-z0-9-]+)/start$#', 'uc_basla'],
+    ['POST', '#^/v1/apps/([a-z0-9-]+)/play$#', 'uc_play'],
     ['GET', '#^/v1/admin/summary$#', 'uc_y_ozet'],
     ['GET', '#^/v1/admin/apps$#', 'uc_y_uygulamalar'],
     ['POST', '#^/v1/admin/apps$#', 'uc_y_uygulama_ekle'],
