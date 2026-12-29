@@ -20,7 +20,7 @@ const uye = async email => { const r = await ok('POST', '/v1/auth/register', { e
     const id = r.user.id ?? (await ok('GET', '/v1/me', null, t)).user.id, l = (await ok('GET', '/v1/admin/licences?state=active&app=' + app.id, null, y));
     assert.equal(l.rows.length, 1); assert.equal(l.rows[0].plan, 'm'); assert.equal(l.rows[0].memberId, id);
     const u = (await ok('GET', '/v1/admin/members?state=licensed', null, y)).members; assert(u.some(x => x.id === id && x.access[0].source === 'play'), 'üye listesinde lisanslı görünür');
-    const st = await ok('GET', '/v1/admin/stats', null, y); assert.equal(st.apps.find(a => a.id === app.id).licensed, 1); assert.equal((await ok('GET', '/v1/admin/summary', null, y)).counts.licensed, 1);
+    const st = await ok('GET', '/v1/admin/stats', null, y); assert.equal(st.apps.find(a => a.id === app.id).licensed, 1); assert.deepEqual(Object.keys(st.previous), ['signups', 'trials', 'licences']); assert(st.apps.every(a => Number.isInteger(a.newTrials) && Number.isInteger(a.newLicences))); assert.equal((await ok('GET', '/v1/admin/summary', null, y)).counts.licensed, 1);
     await fail(409, 'hata.play_iptal', 'POST', `/v1/admin/members/${id}/revoke`, { appId: app.id }, y);
     await ok('DELETE', '/v1/me', { password: 'uye-sifre-12' }, t); await ok('POST', '/v1/apps/play-deneme/play', satin, t2);
     console.log('play testi geçti');

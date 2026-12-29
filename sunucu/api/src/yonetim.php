@@ -359,6 +359,11 @@ function uc_y_istatistik(): never
         $r['licences'] = $seri('SELECT ' . $g3('at') . " FROM events WHERE kind IN ('grant', 'extend') AND at >= ? GROUP BY g", [$utc]);
         $r['apps'] = array_map(fn($x) => ['id' => (int) $x['id'], 'name' => $x['name'], 'licensed' => (int) $x['l'], 'trial' => (int) $x['t'], 'ended' => (int) $x['b']], Wf::q('SELECT p.id, p.name, COALESCE(SUM(a.lic_end > ?), 0) AS l, COALESCE(SUM(a.trial_end > ? AND (a.lic_end IS NULL OR a.lic_end <= ?)), 0) AS t,
             COALESCE(SUM((a.lic_end IS NULL OR a.lic_end <= ?) AND (a.trial_end IS NULL OR a.trial_end <= ?)), 0) AS b FROM apps p LEFT JOIN (SELECT x.* FROM ' . ERISIM_SQL . ' x JOIN users u ON u.id = x.user_id AND u.blocked = 0) a ON a.app_id = p.id GROUP BY p.id, p.name ORDER BY l DESC, p.name', [$s, $s, $s, $s, $s])->fetchAll());
+        // Karşılaştırma için: bir önceki aynı uzunluktaki dönemin toplamları ve bu dönemde uygulama başına başlayan deneme ile lisans.
+        $once = $bas->modify("-$gun days")->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'); $say = fn(string $sql) => (int) Wf::q($sql, [$once, $utc])->fetchColumn();
+        $r['previous'] = ['signups' => $say('SELECT COUNT(*) FROM users WHERE created >= ? AND created < ?'), 'trials' => $say("SELECT COUNT(*) FROM events WHERE kind = 'trial' AND at >= ? AND at < ?"), 'licences' => $say("SELECT COUNT(*) FROM events WHERE kind IN ('grant', 'extend') AND at >= ? AND at < ?")];
+        $yeni = []; foreach (Wf::q("SELECT app_id, SUM(kind = 'trial') AS t, SUM(kind IN ('grant', 'extend')) AS l FROM events WHERE at >= ? AND app_id IS NOT NULL GROUP BY app_id", [$utc])->fetchAll() as $x) $yeni[(int) $x['app_id']] = $x;
+        foreach ($r['apps'] as &$a) { $a['newTrials'] = (int) ($yeni[$a['id']]['t'] ?? 0); $a['newLicences'] = (int) ($yeni[$a['id']]['l'] ?? 0); } unset($a);
         $r['unverified'] = (int) Wf::q('SELECT COUNT(*) FROM users WHERE email_verified IS NULL')->fetchColumn();
         $r['active'] = (int) Wf::q('SELECT COUNT(DISTINCT user_id) FROM sessions WHERE last_seen >= ?', [$utc])->fetchColumn();
     }
