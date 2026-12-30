@@ -310,7 +310,7 @@ function uc_y_uye_dogrula(int $id): never
 function uc_y_lisanslar(): never
 {
     $ben = yonetici_sart('lisans', 'uye'); $s = simdi(); $ay = sonra(30 * 86400); $disa = sorgu('export') === '1'; if ($disa) yonetici_sart('uye');
-    $d = ['active' => "u.blocked = 0 AND a.lic_end > '$s'", 'expiring' => "u.blocked = 0 AND a.lic_end > '$s' AND a.lic_end < '$ay'", 'trial' => "u.blocked = 0 AND a.trial_end > '$s' AND (a.lic_end IS NULL OR a.lic_end <= '$s')", 'lost' => "u.blocked = 0 AND a.lic_end IS NULL AND a.trial_end <= '$s'", 'expired' => "u.blocked = 0 AND a.lic_end <= '$s' AND (a.trial_end IS NULL OR a.trial_end <= '$s')", 'play' => "u.blocked = 0 AND a.lic_end > '$s' AND a.source = 'play'", 'all' => '1 = 1'];
+    $d = ['active' => "u.blocked = 0 AND a.lic_end > '$s'", 'expiring' => "u.blocked = 0 AND a.lic_end > '$s' AND a.lic_end < '$ay' AND COALESCE(a.source, '') <> 'play'", 'trial' => "u.blocked = 0 AND a.trial_end > '$s' AND (a.lic_end IS NULL OR a.lic_end <= '$s')", 'lost' => "u.blocked = 0 AND a.lic_end IS NULL AND a.trial_end <= '$s'", 'expired' => "u.blocked = 0 AND a.lic_end <= '$s' AND (a.trial_end IS NULL OR a.trial_end <= '$s')", 'play' => "u.blocked = 0 AND a.lic_end > '$s' AND a.source = 'play'", 'all' => '1 = 1'];
     $don = isset($d[sorgu('state')]) ? sorgu('state') : 'active'; $ek = test_kosul(); $p = [];
     if ((int) sorgu('app')) { $ek .= ' AND a.app_id = ?'; $p[] = (int) sorgu('app'); }
     if (($q = sorgu('q')) !== '') { $ek .= ' AND (u.name LIKE ? OR u.club LIKE ? OR u.city LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)'; array_push($p, ...array_fill(0, 5, benzer($q))); }
@@ -415,15 +415,25 @@ function uc_y_istatistik(): never
         foreach ($kay as $k => $sql) { $r[$k] = $seri('SELECT ' . $g3('k.z') . " FROM ($sql) k WHERE k.z >= ? GROUP BY g", [$utc]); $r['previous'][$k] = (int) Wf::q("SELECT COUNT(*) FROM ($sql) k WHERE k.z >= ? AND k.z < ?", [$once, $utc])->fetchColumn(); }
         $ay = sonra(30 * 86400); $lis = "a.lic_end > '$s'"; $den = "a.trial_end > '$s' AND NOT COALESCE($lis, 0)";
         $r['apps'] = array_map(fn($x) => ['id' => (int) $x['id'], 'name' => $x['name'], 'slug' => $x['slug']] + array_map('intval', array_diff_key($x, ['id' => 1, 'name' => 1, 'slug' => 1])), Wf::q("SELECT p.id, p.name, p.slug, COUNT(a.user_id) AS members, COALESCE(SUM($lis), 0) AS licensed, COALESCE(SUM($den), 0) AS trial, COALESCE(SUM(a.user_id IS NOT NULL AND NOT COALESCE($lis, 0) AND NOT COALESCE(a.trial_end > '$s', 0)), 0) AS ended,
-            COALESCE(SUM($lis AND a.lic_end < '$ay'), 0) AS expiring, COALESCE(SUM($lis AND a.source = 'play'), 0) AS play FROM apps p LEFT JOIN (SELECT x.* FROM " . ERISIM_SQL . " x JOIN users u ON u.id = x.user_id AND u.blocked = 0$t) a ON a.app_id = p.id GROUP BY p.id, p.name, p.slug ORDER BY members DESC, p.name")->fetchAll(PDO::FETCH_ASSOC));
+            COALESCE(SUM($lis AND a.lic_end < '$ay' AND COALESCE(a.source, '') <> 'play'), 0) AS expiring, COALESCE(SUM($lis AND a.source = 'play'), 0) AS play FROM apps p LEFT JOIN (SELECT x.* FROM " . ERISIM_SQL . " x JOIN users u ON u.id = x.user_id AND u.blocked = 0$t) a ON a.app_id = p.id GROUP BY p.id, p.name, p.slug ORDER BY members DESC, p.name")->fetchAll(PDO::FETCH_ASSOC));
         $yeni = []; foreach (Wf::q("SELECT e.app_id, SUM(e.kind = 'trial') AS t, SUM(e.kind IN ('grant', 'extend', 'play')) AS l FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE e.at >= ? AND e.app_id IS NOT NULL$t GROUP BY e.app_id", [$utc])->fetchAll() as $x) $yeni[(int) $x['app_id']] = $x;
         foreach ($r['apps'] as &$a) { $a['newTrials'] = (int) ($yeni[$a['id']]['t'] ?? 0); $a['newLicences'] = (int) ($yeni[$a['id']]['l'] ?? 0); } unset($a);
+        // Uygulama başına son 12 haftanın yeni üyeleri (son öge bu hafta); merkezdeki küçük eğriler için
+        $hafta = []; foreach (Wf::q("SELECT k.app_id, FLOOR(DATEDIFF(DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 3 HOUR)), DATE(DATE_ADD(k.z, INTERVAL 3 HOUR))) / 7) AS h, COUNT(*) AS n FROM (SELECT e.app_id, MIN(e.at) AS z FROM events e JOIN users u ON u.id = e.user_id WHERE e.app_id IS NOT NULL AND u.blocked = 0$t GROUP BY e.app_id, e.user_id) k GROUP BY k.app_id, h HAVING h BETWEEN 0 AND 11")->fetchAll() as $x) $hafta[(int) $x['app_id']][11 - (int) $x['h']] = (int) $x['n'];
+        foreach ($r['apps'] as &$a) $a['weeks'] = array_map(fn($i) => $hafta[$a['id']][$i] ?? 0, range(0, 11));
+        unset($a);
+        if ($uyg) $r['plans'] = array_map('intval', Wf::q("SELECT COALESCE(a.plan, 'custom'), COUNT(*) FROM " . ERISIM_SQL . " a JOIN users u ON u.id = a.user_id WHERE a.app_id = ? AND u.blocked = 0 AND $lis$t GROUP BY 1", [$uyg])->fetchAll(PDO::FETCH_KEY_PAIR)) ?: new stdClass();
         $r['members'] = (int) Wf::q("SELECT COUNT(*) FROM users u WHERE 1 = 1$t")->fetchColumn();
         $r['unverified'] = (int) Wf::q("SELECT COUNT(*) FROM users u WHERE u.email_verified IS NULL$t")->fetchColumn();
         $r['active'] = (int) Wf::q('SELECT COUNT(DISTINCT user_id) FROM sessions WHERE last_seen >= ?', [$utc])->fetchColumn();
         $r['testAccounts'] = (int) Wf::q('SELECT COUNT(*) FROM users u WHERE ' . TEST_SQL)->fetchColumn();
     }
     if (yetkili($ben, 'odeme')) $r['revenue'] = ay_toplamlari((int) sorgu('app'));
+    if (isset($r['revenue'], $r['apps'])) {
+        $ay = Wf::q('SELECT app_id, SUM(amount) FROM payments WHERE app_id IS NOT NULL AND day >= ? GROUP BY app_id', [(new DateTimeImmutable('today', new DateTimeZone('Europe/Istanbul')))->format('Y-m-01')])->fetchAll(PDO::FETCH_KEY_PAIR);
+        foreach ($r['apps'] as &$a) $a['month'] = (int) ($ay[$a['id']] ?? 0);
+        unset($a);
+    }
     yanit($r);
 }
 

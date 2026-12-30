@@ -1,9 +1,10 @@
 /* WebFabrik web yönetim paneli: giriş, menü, uygulama seçici ve kendi hesabım. Telefondaki yönetim uygulamasıyla aynı sunucuyu (/api/v1/admin) kullanır.
- * Diğer ekranlar: uyelik.js (özet, uygulama sayfası, üyeler, lisanslar), yonetim.js (tahsilat, uygulamalar, kayıtlar, yöneticiler, sistem), site.js (site ve mesajlar), kasa.js (altyapı şifreleri). */
-import { st, yetkim, app, $, $$, h, yaz, ik, an, gun, api, sakla, belirtecVar, bildir, is, pencere, sor, baslik, ayarMenu, uygSimge, formPenceresi, girdi } from './cekirdek.js';
+ * Diğer ekranlar: merkez.js (açılış, uygulamanın içi), uyelik.js (üyeler, lisanslar), yonetim.js (tahsilat, uygulamalar, kayıtlar, yöneticiler, sistem), site.js (site ve mesajlar), kasa.js (altyapı şifreleri). */
+import { st, yetkim, app, $, $$, h, yaz, ik, an, gun, api, sakla, belirtecVar, bildir, is, pencere, sor, baslik, ayarMenu, uygSimge, yerAnahtari, formPenceresi, girdi } from './cekirdek.js';
 import { siteEkrani, mesajlar } from './site.js';
 import { tahsilat, uygulamalar, kayitlar, yoneticiler, sistem, uygSec } from './yonetim.js';
-import { ozet, uygulama, uyeler, lisanslar } from './uyelik.js';
+import { uyeler, lisanslar, uyeAra } from './uyelik.js';
+import { merkez, uygulama } from './merkez.js';
 import { kasa, kasaKilitle } from './kasa.js';
 
 /** Oturum listesinde cihazı tanımak için: "Chrome, Windows" gibi. */
@@ -31,29 +32,32 @@ function unuttum(eposta) {
 // ---------- İskelet ve gezinme ----------
 /** [adres, ad, simge, gereken yetkiler]. 'super' yalnız superadmine görünür. Sunucu yetkiyi ayrıca denetler. Son sütun: başlığın altındaki diğer adresler. */
 const MENU = [
-  ['ozet', 'Özet', 'ozet', []], ['uyeler', 'Üyeler', 'uye', ['uye', 'lisans', 'odeme']], ['lisanslar', 'Lisanslar', 'lis', ['lisans', 'uye']], ['tahsilat', 'Tahsilat', 'para', ['odeme']], ['uygulamalar', 'Uygulamalar', 'uyg', ['uygulama']],
+  ['ozet', 'Merkez', 'ozet', []], ['uyeler', 'Bütün üyeler', 'uye', ['uye', 'lisans', 'odeme']], ['lisanslar', 'Bütün lisanslar', 'lis', ['lisans', 'uye']], ['tahsilat', 'Tahsilat', 'para', ['odeme']],
   ['mesajlar', 'Web sitesi', 'site', ['mesaj', 'site'], ['site']], ['kasa', 'Şifre kasası', 'kasa', ['super']]
-];
-const YETKI = { site: ['site'], mesajlar: ['mesaj'], uygulama: ['uye', 'lisans'], yoneticiler: ['super'], kayitlar: ['kayit'], sistem: ['super'], hesabim: [] };
+], KISA = { uyeler: 'Üyeler', lisanslar: 'Lisanslar' };
+const YETKI = { site: ['site'], mesajlar: ['mesaj'], uygulama: ['uye', 'lisans', 'odeme', 'uygulama'], uygulamalar: ['uygulama'], yoneticiler: ['super'], kayitlar: ['kayit'], sistem: ['super'], hesabim: [] };
 const acikY = y => !y.length || (y[0] === 'super' ? st.ben.super : yetkim(...y)), acik = k => acikY(YETKI[k] || MENU.find(m => m[0] === k)?.[3] || []);
-const EKRAN = { ozet, uygulama, uyeler, lisanslar, tahsilat, uygulamalar, mesajlar, site: siteEkrani, kasa, yoneticiler, kayitlar, sistem, hesabim };
-/** Menüde işaretlenecek başlık: alt sayfalar ana başlığını, ayar sayfaları Ayarlar'ı işaretler. */
-const baslikOf = k => k === 'uygulama' ? 'ozet' : MENU.find(m => m[0] === k || m[4]?.includes(k))?.[0] || 'hesabim';
-const SUZULEN = ['ozet', 'uygulama', 'uyeler', 'lisanslar', 'tahsilat'], suzulur = (k, p) => SUZULEN.includes(k) && !(k === 'uyeler' && /^\d+$/.test(p[0] || '')) || k === 'kayitlar' && p[0] === 'uyeler';
+const EKRAN = { ozet: merkez, uygulama, uyeler, lisanslar, tahsilat, uygulamalar, mesajlar, site: siteEkrani, kasa, yoneticiler, kayitlar, sistem, hesabim };
+/** Menüde işaretlenecek satır: uygulamanın içi ve oradan açılan üye, o uygulamayı işaretler. */
+const baslikOf = (k, p) => k === 'uygulama' ? 'u' + p[0] : k === 'uyeler' && /^\d+$/.test(p[0] || '') && st.geri?.[0].startsWith('uygulama/') ? 'u' + st.geri[0].split('/')[1] : k === 'uygulamalar' ? 'uygulamalar' : MENU.find(m => m[0] === k || m[4]?.includes(k))?.[0] || 'hesabim';
+const SUZULEN = ['uyeler', 'lisanslar', 'tahsilat'], suzulur = (k, p) => SUZULEN.includes(k) && !(k === 'uyeler' && /^\d+$/.test(p[0] || '')) || k === 'kayitlar' && p[0] === 'uyeler';
 const oge = m => h`<a href="#${m[0] === 'mesajlar' && !yetkim('mesaj') ? 'site' : m[0]}" data-m="${m[0]}">${ik(m[2])}<span>${m[1]}</span>${m[0] === 'mesajlar' && h`<b class="sy" hidden></b>`}</a>`;
+const uygListe = () => acik('uygulama') ? h`<div class="ulb"><span>Uygulamalar</span>${acik('uygulamalar') && h`<a href="#uygulamalar/yeni" title="Uygulama ekle" aria-label="Uygulama ekle">${ik('arti')}</a>`}</div>${st.apps.map(a => h`<a href="#uygulama/${a.id}" data-m="u${a.id}">${uygSimge(a)}<span>${a.name}</span></a>`)}` : '';
+/** Uygulama eklenince, silinince ya da adı değişince yandaki liste yenilenir. */
+const uygCiz = () => { const u = $('.yan .ul'), y = st.apps.map(a => a.id + a.name).join(); if (u && u.dataset.y !== y) { u.dataset.y = y; yaz(u, uygListe()); menuBagla(u); } };
+const menuBagla = kap => $$('a', kap).forEach(a => a.addEventListener('click', () => { st.sakli = {}; st.uyg = ''; }));
 async function basla() {
   st.ben = await api('GET', '/admin/me'); st.S = null; try { st.test = localStorage.getItem('wf-test') === '1'; } catch { /* gizli pencere */ } await uygSec();
-  const l = MENU.filter(m => acikY(m[3])), ad = st.ben.user.name || st.ben.user.email, hesap = [['hesabim', 'ben', ad]];
-  yaz(app, h`<header class="yan"><a class="lg1" href="#ozet"><img src="/varlik/logo-acik.png" alt="WebFabrik" width="720" height="133"></a><nav aria-label="Panel">${l.map(oge)}</nav><div class="ya">${hesap.map(([y, s, t]) => h`<a href="#${y}" data-m="${y}" title="${t}">${ik('sis')}<span>Ayarlar</span></a>`)}<a href="/" target="_blank" rel="noopener" title="Siteyi aç">${ik('dis')}<span>Site</span></a><button type="button" data-cik title="Çıkış">${ik('cik')}<span>Çıkış</span></button></div></header><nav class="alt" aria-label="Kısayollar">${l.slice(0, 4).map(oge)}<button type="button" data-menu>${ik('menu')}<span>Menü</span></button></nav><div class="usb" hidden></div><main id="ic"></main>`);
-  is($('[data-cik]'), cikis); $('[data-menu]').onclick = () => { const d = pencere('Menü', h`<nav class="mn">${l.map(oge)}<a href="#hesabim">${ik('sis')}<span>Ayarlar ve hesabım</span></a><a href="/" target="_blank" rel="noopener">${ik('dis')}<span>Siteyi aç</span></a><button type="button" data-cik>${ik('cik')}<span>Çıkış yap</span></button></nav>`); sayac(st.okunmamis); $$('a', d).forEach(a => a.addEventListener('click', () => d.close())); is($('[data-cik]', d), async () => { d.close(); await cikis(); }); };
+  const l = MENU.filter(m => acikY(m[3])), dip = h`<a href="#hesabim" data-m="hesabim">${ik('sis')}<span>Ayarlar</span></a><a href="/" target="_blank" rel="noopener">${ik('dis')}<span>Siteyi aç</span></a><button type="button" data-cik>${ik('cik')}<span>Çıkış</span></button>`, kisaOge = m => oge([m[0], KISA[m[0]] || m[1], ...m.slice(2)]);
+  yaz(app, h`<header class="yan"><a class="lg1" href="#ozet"><img src="/varlik/logo-acik.png" alt="WebFabrik" width="720" height="133"></a>${acik('uyeler') && h`<button type="button" class="uar" data-uara title="Üye ara ( / )">${ik('ara')}<span>Üye ara</span></button>`}<nav aria-label="Panel">${oge(l[0])}<div class="ul"></div>${l.length > 1 && h`<div class="ulb"><span>Genel</span></div>`}${l.slice(1).map(oge)}</nav><div class="ya">${dip}</div></header><nav class="alt" aria-label="Kısayollar">${l.slice(0, 4).map(kisaOge)}<button type="button" data-menu>${ik('menu')}<span>Menü</span></button></nav><div class="sag1"><div class="usb" hidden></div><main id="ic"></main></div>`);
+  uygCiz(); menuBagla($('.yan')); menuBagla($('.alt')); if ($('[data-uara]')) $('[data-uara]').onclick = uyeAra;
+  is($('[data-cik]'), cikis); $('[data-menu]').onclick = () => { const d = pencere('Menü', h`<nav class="mn">${uygListe()}<div class="ulb"><span>Genel</span></div>${l.map(oge)}${dip}</nav>`); sayac(st.okunmamis); menuBagla(d); $$('a', d).forEach(a => a.addEventListener('click', () => d.close())); is($('[data-cik]', d), async () => { d.close(); await cikis(); }); };
   sayac(st.ben.unread); await yonlen();
 }
-/** Üstteki uygulama seçici. Özet ve uygulama sayfasında o uygulamanın sayfasını açar, diğer ekranlarda listeyi süzer. */
+/** Bütün uygulamaları gösteren listelerde tek uygulamaya süzme. */
 function secici(k, p) {
-  const u = $('.usb'), goster = suzulur(k, p) && st.apps.length && acik('uygulama'); u.hidden = !goster; $$('[data-m=ozet]').forEach(a => { a.hash = st.uyg ? 'uygulama/' + st.uyg : 'ozet'; }); if (!goster) return;
-  const sayfa = k === 'ozet' || k === 'uygulama';
-  yaz(u, h`<nav aria-label="Uygulama seç">${[{ id: '', name: 'Bütün uygulamalar' }, ...st.apps].map(a => h`<a href="#${sayfa ? a.id ? 'uygulama/' + a.id : 'ozet' : location.hash.slice(1)}" data-uy="${a.id}" ${String(a.id) === String(st.uyg) ? h`aria-current="true"` : ''}>${a.id && uygSimge(a)}<span>${a.name}</span></a>`)}</nav>`);
-  $$('[data-uy]', u).forEach(a => { a.onclick = e => { if (sayfa) return; e.preventDefault(); uygSecildi(a.dataset.uy); yonlen(); }; }); $('[aria-current]', u)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const u = $('.usb'); u.hidden = !(suzulur(k, p) && st.apps.length && acik('uygulama')); if (u.hidden) return;
+  yaz(u, h`<label>Uygulama<select><option value="">Hepsi</option>${st.apps.map(a => h`<option value="${a.id}" ${a.id === +st.uyg ? h`selected` : ''}>${a.name}</option>`)}</select></label>`); $('select', u).onchange = e => { uygSecildi(e.target.value); yonlen(); };
 }
 const uygSecildi = id => { st.uyg = id && st.apps.some(a => a.id === +id) ? +id : ''; };
 async function cikis() { if (st.kirli && !await birak()) return; st.kirli = false; kasaKilitle(); await api('POST', '/auth/logout').catch(() => {}); sakla(null); giris(); }
@@ -64,17 +68,19 @@ async function yonlen() {
   if (!st.ben || !$('#ic')) return;
   const yol = location.hash.slice(1) || 'ozet';
   if (st.kirli && yol !== st.eskiYol) { const hedef = yol; history.replaceState(null, '', '#' + st.eskiYol); if (!await birak()) return; st.kirli = false; location.hash = hedef; if (location.hash.slice(1) !== hedef) return; }
-  const [k0, ...p] = yol.split('/'), k = EKRAN[k0] && acik(k0) ? k0 : 'ozet', f = EKRAN[k], no = ++sira, kap = document.createElement('div'); st.eskiYol = yol;
+  const [k0, ...p] = yol.split('/'), k = EKRAN[k0] && acik(k0) ? k0 : 'ozet', f = EKRAN[k], no = ++sira, kap = document.createElement('div'), onceki = st.eskiYol; if (st.yer && st.sakli[st.yer]) st.sakli[st.yer].y = scrollY;
+  if (k === 'uyeler' && /^\d+$/.test(p[0] || '') && onceki !== yol && !/^uyeler\/\d/.test(onceki)) { const e = onceki.split('/'), a = e[0] === 'uygulama' && st.apps.find(x => x.id === +e[1]); st.geri = a ? [onceki, a.name] : ['ozet', 'lisanslar', 'tahsilat'].includes(e[0]) ? [onceki, KISA[e[0]] || MENU.find(m => m[0] === e[0])[1]] : ['uyeler' === e[0] ? onceki : 'uyeler', 'Üyeler']; }
+  st.eskiYol = yol;
   if (k === 'uygulama') uygSecildi(p[0]); else if (k === 'ozet') st.uyg = '';
-  $$('[data-m]').forEach(a => a.toggleAttribute('aria-current', a.dataset.m === baslikOf(k))); secici(k, p);
-  const ic = $('#ic'); ic.classList.add('yuk'); if (!ic.firstElementChild) yaz(ic, h`<p class="bekle">Yükleniyor…</p>`);
+  $$('[data-m]').forEach(a => a.toggleAttribute('aria-current', a.dataset.m === baslikOf(k, p))); secici(k, p);
+  st.yer = yerAnahtari(); const ic = $('#ic'); ic.classList.add('yuk'); if (!ic.firstElementChild) yaz(ic, h`<p class="bekle">Yükleniyor…</p>`);
   // Ekran ayrı bir kapta hazırlanır: yavaş gelen eski ekran, sonradan açılanın yerine geçemez.
   try { await f(kap, p); } catch (e) { if (e.sessiz) return; yaz(kap, h`<div class="bos"><h1>Açılamadı</h1><p>${e.message}</p><button class="dg ana" type="button">Yeniden dene</button></div>`); $('button', kap).onclick = yonlen; }
   if (no !== sira || !ic.isConnected) return;
-  ic.classList.remove('yuk'); ic.replaceChildren(kap); scrollTo(0, 0);
+  ic.classList.remove('yuk'); ic.replaceChildren(kap); uygCiz(); $$('[data-m]').forEach(a => a.toggleAttribute('aria-current', a.dataset.m === baslikOf(k, p))); scrollTo(0, st.sakli[st.yer]?.y || 0);
 }
 Object.assign(st, { giris: m => { kasaKilitle(); st.ben = null; giris(m); }, yonlen, sayac });
-addEventListener('hashchange', yonlen); addEventListener('beforeunload', e => { if (st.kirli) e.preventDefault(); });
+addEventListener('hashchange', yonlen); addEventListener('keydown', e => { if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.target.closest('input, textarea, select, dialog') && $('[data-uara]')) { e.preventDefault(); uyeAra(); } }); addEventListener('beforeunload', e => { if (st.kirli) e.preventDefault(); });
 
 // ---------- Hesabım ----------
 async function hesabim(ic) {
