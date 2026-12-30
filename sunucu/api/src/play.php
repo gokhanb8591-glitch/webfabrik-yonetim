@@ -89,6 +89,16 @@ function play_erisim_yaz(int $uyeId, int $uygId): void
     if ($son) Wf::q('INSERT INTO access (user_id, app_id, play_end, play_plan, updated) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE play_end = VALUES(play_end), play_plan = VALUES(play_plan), updated = VALUES(updated)', [$uyeId, $uygId, $son['expiry'], $son['plan'], simdi()]);
     else Wf::q('UPDATE access SET play_end = LEAST(play_end, ?), updated = ? WHERE user_id = ? AND app_id = ? AND play_end IS NOT NULL', [sonra(-1), simdi(), $uyeId, $uygId]);
 }
+/** Aboneliğin eski ve yeni hâlinden üye hareketini yazar: başladı, yenilendi, iptal edildi, ödeme alınamadı. Aynı hâl yeniden okununca kayıt oluşmaz. */
+function play_hareketi(int $uyeId, int $uygId, ?array $eski, array $yeni): void
+{
+    $once = $eski['state'] ?? 'PENDING'; $son = $yeni['state']; $sorun = ['IN_GRACE_PERIOD', 'ON_HOLD'];
+    if ($once === 'PENDING') $tur = play_acik($yeni) ? 'play' : null;
+    elseif ($son === 'ACTIVE') $tur = $once === 'CANCELED' || $yeni['expiry'] > $eski['expiry'] ? 'renew' : null;
+    elseif (in_array($son, $sorun, true)) $tur = in_array($once, $sorun, true) ? null : 'payfail';
+    else $tur = in_array($son, ['CANCELED', 'EXPIRED'], true) && !in_array($once, ['CANCELED', 'EXPIRED', 'REPLACED'], true) ? 'cancel' : null;
+    if ($tur) hareket($tur, $uyeId, $uygId, $yeni['plan'] . ($yeni['test'] ? ' (deneme satın alması)' : ''));
+}
 /** Uygulama her satın almada ve açılışta bulduğu her abonelikte çağırır. Aynı belirteç yeniden gönderilebilir. */
 function uc_play(string $slug): never
 {
@@ -110,6 +120,7 @@ function uc_play(string $slug): never
         [$aid, $uid, $ozet, $jeton, $s['product'], $s['plan'], $s['state'], $s['expiry'], $s['acked'], $s['test'], simdi(), simdi()]);
     // Aynı anda iki hesaptan gönderildiyse kayıt ilk yazanındır.
     if ((int) Wf::q('SELECT user_id FROM play_purchases WHERE token_hash = ?', [$ozet])->fetchColumn() !== $uid) throw new Hata('play.baska_hesap', 409);
+    play_hareketi($uid, $aid, $var ?: null, $s);
     if (!empty($g['linkedPurchaseToken'])) {      // plan değişikliği: eski abonelik yenisine dönüştü
         $eski = Wf::q('SELECT * FROM play_purchases WHERE token_hash = ?', [hash('sha256', (string) $g['linkedPurchaseToken'])])->fetch();
         if ($eski) { Wf::q("UPDATE play_purchases SET state = 'REPLACED' WHERE id = ?", [$eski['id']]); if ((int) $eski['user_id'] !== $uid) play_erisim_yaz((int) $eski['user_id'], $aid); }
@@ -118,27 +129,28 @@ function uc_play(string $slug): never
     Wf::q('UPDATE play_purchases SET acked = ? WHERE token_hash = ?', [play_onayla($a, $jeton, $s), $ozet]);
     if ($s['state'] === 'PENDING') throw new Hata('play.beklemede', 409);      // kaydı duruyor; ödeme gelince /start açar
     if (!play_acik($s)) throw new Hata('play.gecersiz');
-    if (!$var) hareket('play', $uid, $aid, $s['plan'] . ($s['test'] ? ' (deneme satın alması)' : ''));
     yanit(['access' => erisim_gorunum($u, $a, erisim($uid, $aid)), 'user' => uye_gorunum($u), 'app' => uygulama_gorunum($a)]);
 }
 /** Yenilenme, iptal, iade ve ödeme sorunu: süresi biten ya da bir gündür bakılmayan abonelik Google'dan yeniden okunur.
+ * $enCok: açık aboneliğe en geç kaç saniyede bir bakılır.
  * Google'a ulaşılamazsa yeni biten abonelik kısa süre açık tutulur; böylece maç günü arızası yayını kilitlemez. */
-function play_tazele(array $u, array $a): void
+function play_tazele(array $u, array $a, int $enCok = 86400): void
 {
     $uid = (int) $u['id']; $aid = (int) $a['id']; $degisti = false;
     foreach (Wf::q("SELECT * FROM play_purchases WHERE user_id = ? AND app_id = ? AND state NOT IN ('EXPIRED', 'REPLACED', 'PENDING_PURCHASE_CANCELED') ORDER BY id DESC LIMIT 5", [$uid, $aid])->fetchAll() as $s) {
         $bakilmayan = time() - strtotime($s['checked'] . ' UTC');
-        $sinir = play_acik($s) ? ($s['acked'] ? 86400 : 60) : (in_array($s['state'], PLAY_ACIK, true) ? 30 : 600);
+        $sinir = play_acik($s) ? ($s['acked'] ? $enCok : 60) : (in_array($s['state'], PLAY_ACIK, true) ? 30 : 600);
         if ($bakilmayan < $sinir) continue;
         try { $y = play_oku(play_cagir('GET', $a, 'subscriptionsv2/tokens/' . rawurlencode($s['token']))); }
         catch (PlayHatasi | Hata $e) {
             gunluk('play yenileme: ' . $e->getMessage());
-            if ($e instanceof PlayHatasi && $e->kesin) { Wf::q("UPDATE play_purchases SET state = 'EXPIRED', checked = ? WHERE id = ?", [simdi(), $s['id']]); $degisti = true; }
+            if ($e instanceof PlayHatasi && $e->kesin) { Wf::q("UPDATE play_purchases SET state = 'EXPIRED', checked = ? WHERE id = ?", [simdi(), $s['id']]); play_hareketi($uid, $aid, $s, ['state' => 'EXPIRED'] + $s); $degisti = true; }
             elseif (in_array($s['state'], ['ACTIVE', 'IN_GRACE_PERIOD'], true) && !gelecekte($s['expiry']) && strtotime($s['expiry'] . ' UTC') > time() - 2 * 86400)
                 Wf::q('UPDATE access SET play_end = ? WHERE user_id = ? AND app_id = ?', [sonra(3 * 3600), $uid, $aid]);
             continue;
         }
         Wf::q('UPDATE play_purchases SET product = ?, plan = ?, state = ?, expiry = ?, acked = ?, checked = ? WHERE id = ?', [$y['product'], $y['plan'], $y['state'], $y['expiry'], play_onayla($a, $s['token'], $y), simdi(), $s['id']]);
+        play_hareketi($uid, $aid, $s, $y);
         $degisti = true;
     }
     if ($degisti) play_erisim_yaz($uid, $aid);

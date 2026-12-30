@@ -50,6 +50,15 @@ Kod: `src/lisans.php`. Müşterinin sitesi (ör. haber sitesi) lisansını alan 
 
 `POST /api/v1/site-licence/check` `{key, domain}` → `{state, end, lifetime, lockAt}`. `state`: `active`, `trial`, `expired`, `none`, `blocked`, `domain` (başka alan adı), `unknown`. Süre bitince ya da lisans iptal edilince `lockAt` 15 gün sonrasıdır; üye engellenirse hemen. Site yalnız kendi panelini kilitler, ziyaretçi sayfaları açık kalır.
 
+## Günlük haber anahtarı
+
+Kod: `src/rapor.php`. Yeni üyeleri ve yeni, yenilenen, iptal edilen, biten ve 7 gün içinde bitecek lisansları veren tek uç. Kendi anahtarıyla okunur; bu anahtar başka hiçbir uçta geçmez, kayıt değiştiremez, e-posta ve telefon vermez.
+
+1. Panel > Ayarlar > Sistem > **Günlük haber anahtarı** > **Anahtar oluştur**. Yalnız superadmin yapar, anahtar bir kez görünür; sunucuda özeti durur. Yenisi oluşturulunca eskisi geçersiz olur.
+2. Anahtar, haberi okuyan yerin gizli ayarına yazılır. Depoya ve sohbete yazılmaz.
+
+`GET /api/v1/report?since=MS`, başlık `X-WF-Rapor: wfr_...`. `since`, önceki yanıttaki `until` değeridir; verilmezse son 24 saat, en çok 31 gün. Uç çağrılınca sunucu, 20 saattir bakılmayan Play aboneliklerini Google'dan tazeler; böylece uygulamayı açmayan üyenin yenilemesi ve iptali de görünür. Bakılamayan varsa sayısı `play.unchecked` alanındadır.
+
 ## Google ve Apple ile giriş
 
 Kod: `src/giris.php`. Gizli anahtar tutulmaz; kimlik belirtecinin imzası Google'ın ve Apple'ın herkese açık anahtarlarıyla denetlenir. Sunucunun `www.googleapis.com` ve `appleid.apple.com` adreslerine çıkabilmesi ve PHP'de `openssl` ile `curl` gerekir. Tablolar ilk kullanımda kendiliğinden kurulur.
@@ -83,6 +92,7 @@ Sonra `https://ALANADI/api/kurulum.html` > **Google ve Apple ile giriş** formun
 ## Test
 
 `tests/sunucu.test.cjs` dosyasının başındaki komutlarla, boş bir veritabanına karşı çalışır.
+`tests/rapor.test.cjs` günlük haber ucunu boş bir veritabanında, sahte Google sunucusuyla sınar.
 `tests/btt.test.cjs` yedek uçlarını aynı sunucuda sınar.
 `tests/btt-ekip.test.cjs` ödev, bildirim ve canlı tahta uçlarını, `tests/izle.cjs` oyuncu sayfasını tarayıcıda sınar (ayarda `btt_push_test`; canlı sunucuya yazılmaz).
 Google ve Apple girişini `tests/sahte-kimlik.cjs` taklit eder; test ayarında `google_anahtar_adresi` ve `apple_anahtar_adresi` `http://127.0.0.1:2527/` olmalıdır. Bu iki ayar canlı sunucuya yazılmaz.

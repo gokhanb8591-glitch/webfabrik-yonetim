@@ -13,6 +13,7 @@ require __DIR__ . '/src/yonetim.php';
 require __DIR__ . '/src/lisans.php';
 require __DIR__ . '/src/brans.php';
 require __DIR__ . '/src/play.php';
+require __DIR__ . '/src/rapor.php';
 
 Wf::$metin = require __DIR__ . '/src/metin.php';
 
@@ -210,6 +211,11 @@ $rotalar = [
     ['POST', '#^/v1/admin/vault/log$#', 'uc_y_kasa_iz'],
     ['GET', '#^/v1/admin/system$#', 'uc_y_sistem'],
     ['POST', '#^/v1/admin/system/mail$#', 'uc_y_sistem_posta'],
+    // Günlük haber: yalnız okuyan ayrı anahtar (src/rapor.php)
+    ['GET', '#^/v1/report$#', 'uc_rapor'],
+    ['GET', '#^/v1/admin/report-key$#', 'uc_y_rapor_anahtari'],
+    ['POST', '#^/v1/admin/report-key$#', 'uc_y_rapor_anahtari_ac'],
+    ['DELETE', '#^/v1/admin/report-key$#', 'uc_y_rapor_anahtari_kapat'],
     // Web sitesi: içerik, görseller, mesajlar (src/site.php)
     ['POST', '#^/v1/site/message$#', 'uc_mesaj'],
     ['GET', '#^/v1/admin/site$#', 'uc_s_icerik'],
