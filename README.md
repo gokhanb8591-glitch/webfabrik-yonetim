@@ -49,3 +49,14 @@ Uygulama `https://webfabrik.com.tr/api` adresindeki WebFabrik merkezine bağlan�
 - Altyapı bilgileri (hosting, veritabanı şifreleri, ek satırlar) sunucuya gönderilmez; yalnız telefonda şifreli durur ve yedek dosyasına girer.
 - Üyeler elle eklenmez; uygulamalara üye olanlar kendiliğinden görünür.
 - Test: `tests/ui.cjs` gerçek API'ye karşı çalışır (başlıktaki açıklamaya bak).
+
+## Web sitesi ve web yönetim paneli
+
+- `site/`: `public_html` köküne çıkan vitrin site (PHP, derleme yok). Sayfalar `site/_site/` altındadır, dışarıya kapalıdır.
+- `site/yonetim/`: web paneli (`https://ALANADI/yonetim/`). Telefondaki uygulamayla aynı API'yi ve aynı yönetici hesabını kullanır. Ekranlar: `panel.js` (giriş, yan menü, uygulama süzme), `merkez.js` (açılış ekranı ve tek uygulamanın içi), `uyelik.js` (üyeler, üye ayrıntısı, lisanslar), `brans.js` (branş bazlı kulüp lisansı, branş paketi ve ek paket; sunucu tarafı `sunucu/api/src/brans.php`, bağlantı biçimi `bulut-spor-kulubum` deposundaki `LISANS-API.md`), `yonetim.js` (lisans penceresi, tahsilat, uygulamalar, kayıtlar, yöneticiler, sistem), `site.js`, `kasa.js`. Görünümün tamamı `panel.css` içindedir; renkler ve köşeler `:root` satırlarından değişir. Üstte seçilen uygulama `st.uyg` olarak bütün listelere süzgeç olur. Test hesapları (`TEST_SQL`) listelerde gizlidir, silinmez.
+- Yetkiler: `sunucu/api/src/yonetim.php`. Ayar dosyasındaki `yoneticiler` ana superadmindir, panelden düşürülemez; diğer yöneticiler panelden eklenir ve seçilen yetkileri kullanır.
+- Şifre kasası tarayıcıda, kasa şifresinden türetilen anahtarla şifrelenir; sunucuda yalnız şifreli metin durur. Kasa şifresi unutulursa kayıtlar açılamaz. Telefondaki altyapı bilgileri, uygulamanın yedek dosyasıyla aktarılır. Her projede hosting, veritabanı, e-posta gibi bölümler vardır (`kasa-sema.js`); eski düzendeki kayıtlar kasa açılınca tarayıcıda bölümlere ayrılır, eski hâlleri kasanın içinde kalır.
+- `sunucu/api/src/site-sema.php`: panelden düzenlenebilen alanlar. Buraya eklenen alan panelde kendiliğinden çıkar. İlk içerik `site-varsayilan.php` dosyasındadır; kaydedilen içerik veritabanında durur, yeni zip atınca silinmez.
+- `site-kaynak/ekranlar.mjs`: sektör örnek ekranlarını üretir.
+- Paket: `sunucu/paketle.sh CIKTI.zip`
+- Testler: `tests/kasa.test.cjs` (kasa düzeni, sunucusuz), `tests/site.test.cjs` (API ve sayfalar), `tests/yonetim.test.cjs` (yetkiler, kasa, tahsilat), ardından `tests/panel.cjs` (tarayıcı).

@@ -2,7 +2,7 @@
 /* WebFabrik API çekirdeği: ayar, veritabanı, yanıt, oturum, hız sınırı, e-posta ve tablo kurulumu. */
 declare(strict_types=1);
 
-const WF_SURUM = 1;            // tablo sürümü
+const WF_SURUM = 2;            // tablo sürümü
 const KOD_DAKIKA = 15;
 const PLANLAR = ['w' => 7, 'm' => 30, 'q' => 91, 'h' => 182, 'y' => 365];
 
@@ -228,10 +228,17 @@ function giris_sart(): array
     Wf::$oturum = $o;
     return Wf::$uye = $u;
 }
-function yonetici_sart(): array
+/** Yöneticiyi doğrular. Yetki adları verilirse en az biri gerekir; superadmin hepsini yapar (bkz. src/yonetim.php). */
+function yonetici_sart(string ...$yetki): array
 {
-    $u = giris_sart();
-    if (!$u['is_admin']) throw new Hata('hata.yetki', 403);
+    $u = giris_sart(); $y = yetkiler($u);
+    if (!$y['admin'] || ($yetki && !$y['super'] && !array_intersect($yetki, $y['perms']))) throw new Hata('hata.yetki', 403);
+    return $u + ['super' => $y['super'], 'perms' => $y['perms']];
+}
+function super_sart(): array
+{
+    $u = yonetici_sart();
+    if (!$u['super']) throw new Hata('hata.super', 403);
     return $u;
 }
 /** Yeni oturum açar. Uygulamanın cihaz sınırı aşılırsa en eski cihazın oturumları kapanır. */
@@ -254,11 +261,10 @@ function oturum_ac(array $uye): string
     }
     return $b;
 }
-/** Yönetici e-postasıyla doğrulanmış hesap yönetici olur. */
+/** Ayar dosyasındaki yönetici e-postaları ile panelden yetki verilen hesaplar, e-postaları doğrulanınca yönetici olur. */
 function yonetici_guncelle(array &$uye): void
 {
-    $liste = array_map('mb_strtolower', Wf::$ayar['yoneticiler'] ?? []);
-    $ol = $uye['email_verified'] && in_array(mb_strtolower($uye['email']), $liste, true) ? 1 : 0;
+    $ol = yetkiler($uye)['admin'] ? 1 : 0;
     if ((int) $uye['is_admin'] !== $ol) { Wf::q('UPDATE users SET is_admin = ? WHERE id = ?', [$ol, $uye['id']]); $uye['is_admin'] = $ol; }
 }
 function uye_gorunum(array $u): array
@@ -268,7 +274,7 @@ function uye_gorunum(array $u): array
     if (trim((string) $u['name']) === '' || trim((string) $u['club']) === '' || trim((string) $u['city']) === '') $eksik[] = 'profile';
     if (!$u['kvkk_at']) $eksik[] = 'kvkk';
     return ['id' => (int) $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'club' => $u['club'], 'city' => $u['city'], 'role' => $u['role'], 'phone' => $u['phone'],
-        'emailVerified' => (bool) $u['email_verified'], 'kvkk' => (bool) $u['kvkk_at'], 'isAdmin' => (bool) $u['is_admin'], 'blocked' => (bool) $u['blocked'], 'createdAt' => ms($u['created']), 'needs' => $eksik];
+        'emailVerified' => (bool) $u['email_verified'], 'kvkk' => (bool) $u['kvkk_at'], 'isAdmin' => (bool) $u['is_admin'], 'hasPassword' => (bool) $u['pass_hash'], 'blocked' => (bool) $u['blocked'], 'createdAt' => ms($u['created']), 'needs' => $eksik];
 }
 function hareket(string $tur, ?int $uyeId, ?int $uygId, string $metin = ''): void
 {
@@ -287,8 +293,18 @@ function durum_hesapla(array $uye, ?array $e): string
 }
 function erisim(int $uyeId, int $uygId): ?array
 {
-    return Wf::q('SELECT * FROM access WHERE user_id = ? AND app_id = ?', [$uyeId, $uygId])->fetch() ?: null;
+    $e = Wf::q('SELECT * FROM access WHERE user_id = ? AND app_id = ?', [$uyeId, $uygId])->fetch();
+    return $e ? gecerli_lisans($e) : null;
 }
+/** Elle açılan lisans ile Play aboneliğinden hangisi daha geç bitiyorsa o geçerlidir. */
+function gecerli_lisans(array $e): array
+{
+    if ($e['play_end'] && (!$e['lic_end'] || $e['play_end'] > $e['lic_end'])) $e = ['lic_end' => $e['play_end'], 'plan' => $e['play_plan'], 'source' => 'play'] + $e;
+    return $e;
+}
+/** Listelerde access yerine kullanılır: lic_end, plan ve source, gecerli_lisans() ile aynı kurala göre gelir. */
+const ERISIM_SQL = "(SELECT user_id, app_id, trial_end, updated, IF(play_end IS NOT NULL AND (lic_end IS NULL OR play_end > lic_end), play_end, lic_end) AS lic_end,
+    IF(play_end IS NOT NULL AND (lic_end IS NULL OR play_end > lic_end), play_plan, plan) AS plan, IF(play_end IS NOT NULL AND (lic_end IS NULL OR play_end > lic_end), 'play', source) AS source FROM access)";
 function erisim_gorunum(array $uye, array $uyg, ?array $e): array
 {
     return ['app' => $uyg['slug'], 'state' => durum_hesapla($uye, $e), 'trialEnd' => ms($e['trial_end'] ?? null), 'licEnd' => ms($e['lic_end'] ?? null), 'plan' => $e['plan'] ?? null, 'source' => $e['source'] ?? null, 'serverTime' => time() * 1000];
@@ -296,7 +312,7 @@ function erisim_gorunum(array $uye, array $uyg, ?array $e): array
 function uygulama_gorunum(array $a, bool $tam = false): array
 {
     $g = ['slug' => $a['slug'], 'name' => $a['name'], 'playUrl' => $a['play_url'], 'iosUrl' => $a['ios_url'], 'trialHours' => (int) $a['trial_hours'], 'prices' => json_decode($a['prices'] ?: '{}', true) ?: new stdClass(), 'minVersion' => (int) $a['min_version']];
-    if ($tam) $g += ['id' => (int) $a['id'], 'pkg' => $a['package'], 'maxDevices' => (int) $a['max_devices'], 'createdAt' => ms($a['created'])];
+    if ($tam) $g += ['id' => (int) $a['id'], 'pkg' => $a['package'], 'maxDevices' => (int) $a['max_devices'], 'createdAt' => ms($a['created']), 'site' => site_urunu((int) $a['id'])] + brans_uyg_gorunum((int) $a['id']);
     return $g;
 }
 
@@ -304,6 +320,14 @@ function uygulama_gorunum(array $a, bool $tam = false): array
 function kurulu_surum(): int
 {
     try { return (int) Wf::q('SELECT v FROM wf_meta LIMIT 1')->fetchColumn(); } catch (PDOException $e) { return 0; }
+}
+/** Yeni sürümün dosyaları yüklenince eski tabloları kendiliğinden günceller. */
+function tablolari_guncelle(): void
+{
+    $v = kurulu_surum();
+    if ($v === 0 || $v >= WF_SURUM) return;
+    Wf::q("SELECT GET_LOCK('wf_kur', 15)")->fetchAll();
+    try { if (kurulu_surum() < WF_SURUM) kur(); } finally { Wf::q("SELECT RELEASE_LOCK('wf_kur')")->fetchAll(); }
 }
 /** Tabloları oluşturur ya da günceller. Yeniden çalıştırılabilir; var olan veriye dokunmaz. */
 function kur(): int
@@ -337,9 +361,19 @@ function kur(): int
         "CREATE TABLE IF NOT EXISTS events (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, at DATETIME NOT NULL, kind VARCHAR(20) NOT NULL, user_id BIGINT UNSIGNED NULL, app_id INT UNSIGNED NULL, note VARCHAR(200) NOT NULL DEFAULT '',
             KEY k_at (at)) $t",
+        "CREATE TABLE IF NOT EXISTS play_purchases (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, app_id INT UNSIGNED NOT NULL, user_id BIGINT UNSIGNED NOT NULL, token_hash CHAR(64) NOT NULL, token TEXT NOT NULL,
+            product VARCHAR(60) NOT NULL DEFAULT '', plan VARCHAR(10) NOT NULL DEFAULT '', state VARCHAR(40) NOT NULL DEFAULT '', expiry DATETIME NULL, acked TINYINT NOT NULL DEFAULT 0, test TINYINT NOT NULL DEFAULT 0,
+            checked DATETIME NOT NULL, created DATETIME NOT NULL,
+            UNIQUE KEY u_token (token_hash), KEY k_user (user_id, app_id)) $t",
         "CREATE TABLE IF NOT EXISTS rate_limits (k CHAR(40) NOT NULL, at DATETIME NOT NULL, KEY k_k (k, at)) $t",
     ];
     foreach ($sql as $s) $db->exec($s);
+    // Sürüm 2: Play aboneliğinin bitişi, elle açılan lisanstan ayrı tutulur.
+    foreach (['play_end' => 'DATETIME NULL', 'play_plan' => 'VARCHAR(10) NULL'] as $k => $tur)
+        if (!$db->query("SHOW COLUMNS FROM access LIKE '$k'")->fetch()) $db->exec("ALTER TABLE access ADD COLUMN $k $tur");
+    // Sürüm 1'den geçerken bir kez: kulüpler aynı anda birkaç maçı ayrı telefonlarla yayınlar. Elle değiştirilmiş sınıra dokunmaz.
+    if ((int) $db->query('SELECT COALESCE(MAX(v), 0) FROM wf_meta')->fetchColumn() === 1) $db->exec("UPDATE apps SET max_devices = 4 WHERE slug = 'bulut-live-stream' AND max_devices = 2");
     if ((int) $db->query('SELECT COUNT(*) FROM wf_meta')->fetchColumn() === 0) $db->exec('INSERT INTO wf_meta (v) VALUES (' . WF_SURUM . ')');
     else $db->exec('UPDATE wf_meta SET v = ' . WF_SURUM);
     return WF_SURUM;

@@ -1,0 +1,18 @@
+<?php $a = $c['anasayfa']; $coz = gorunen($c['cozumler']['liste']); $bant = array_values(array_filter($coz, fn($s) => $s['gorsel'] !== ''));
+$bant = array_merge(array_slice($bant, 3), array_slice($bant, 0, 3));   // listenin başındakiyle aynı ekran üst üste gelmesin
+ $apps = gorunen($c['uygulamalar']['liste']); $isler = gorunen($c['projeler']['liste']); $sss = gorunen($c['sss']['liste']); ?>
+<section class="kahraman">
+<div class="ic"><h1><?= e($a['baslik']) ?></h1><div class="yan"><p><?= e($a['alt']) ?></p><p class="dgl"><a class="dg koyu" href="/cozumler/">Çözümleri görün</a><a class="dg cizgi" href="<?= e(wa($c)) ?>">Fikrinizi yazın</a></p></div></div>
+<?php if ($bant): ?><div class="hat" aria-hidden="true"><div class="serit"><?php for ($t = 0; $t < 2; $t++) foreach ($bant as $i => $s): ?><a class="is" tabindex="-1" href="/cozumler/<?= e($s['slug']) ?>/"><span class="cerceve"><i></i><?= resim($s['gorsel'], '', '', $t === 0 && $i < 4, '(max-width: 700px) 78vw, 540px') ?></span></a><?php endforeach ?></div><div class="kayis"></div></div><?php endif ?>
+</section>
+<section class="blok" id="cozumler"><div class="ic">
+<div class="bas"><h2><?= e($a['cozum_baslik']) ?></h2><p><?= e($a['cozum_alt']) ?></p></div>
+<?php require __DIR__ . '/../cozum-listesi.php' ?>
+</div></section>
+<?php if ($a['panel_acik']): ?><section class="panelb"><div class="ic"><div class="sol"><h2><?= e($a['panel_baslik']) ?></h2><p><?= e($a['panel_alt']) ?></p><ul class="tikler"><?php foreach ($a['panel_maddeler'] as $m): ?><li><?= ikon('tik') . e($m) ?></li><?php endforeach ?></ul></div>
+<div class="sag"><img class="genis" src="<?= varlik('/varlik/panel.webp') ?>" alt="Yönetim panelinde bir çözümün yazısı ve görseli düzenleniyor" width="1400" height="900" loading="lazy"><img class="dar" src="<?= varlik('/varlik/panel-tel.webp') ?>" alt="Aynı panel telefonda" width="780" height="1600" loading="lazy"></div></div></section><?php endif ?>
+<?php if ($s = $apps[0] ?? null): ?><section class="uyg"><div class="ic"><div class="sol"><?php if ($s['ikon']): ?><img class="ikon" src="<?= e(varlik($s['ikon'])) ?>" alt="" width="88" height="88" loading="lazy"><?php endif ?><h2><?= e($s['ad']) ?></h2><p class="buyuk"><?= e($s['kisa']) ?></p><p><?= e(explode("\n", $s['aciklama'])[0]) ?></p><p class="dgl"><a class="dg beyaz" href="/uygulamalar/<?= e($s['slug']) ?>/">Uygulamayı inceleyin</a><?php if (count($apps) > 1): ?><a class="dg cizgi" href="/uygulamalar/">Diğer uygulamalar</a><?php endif ?></p></div>
+<div class="tellar"><?php foreach (['ekran1', 'ekran2'] as $k) if ($s[$k]): ?><span class="tel"><?= resim($s[$k], $s['ad'] . ' ekran görüntüsü') ?></span><?php endif ?></div></div></section><?php endif ?>
+<?php if ($a['surec_acik'] && $a['surec']): ?><section class="blok" id="surec"><div class="ic"><div class="bas"><h2><?= e($a['surec_baslik']) ?></h2></div><ol class="surec"><?php foreach ($a['surec'] as $s): ?><li><h3><?= e($s['ad']) ?></h3><p><?= e($s['metin']) ?></p></li><?php endforeach ?></ol></div></section><?php endif ?>
+<?php if ($isler): ?><section class="blok gri"><div class="ic"><div class="bas"><h2>Yaptığımız işler</h2></div><div class="isler"><?php foreach ($isler as $s): $t = $s['link'] ? 'a' : 'div'; ?><<?= $t ?><?= $s['link'] ? ' href="' . e($s['link']) . '" rel="noopener"' : '' ?>><?= resim($s['gorsel'], $s['ad']) ?><h3><?= e($s['ad']) ?></h3><p><?= e($s['metin']) ?></p></<?= $t ?>><?php endforeach ?></div></div></section><?php endif ?>
+<?php if ($sss): ?><section class="blok gri"><div class="ic iki"><div class="bas"><h2>Merak edilenler</h2></div><?php require __DIR__ . '/../sss.php' ?></div></section><?php endif ?>

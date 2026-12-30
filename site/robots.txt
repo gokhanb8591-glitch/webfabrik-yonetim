@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /yonetim/
+Disallow: /api/
+Sitemap: https://webfabrik.com.tr/sitemap.php
