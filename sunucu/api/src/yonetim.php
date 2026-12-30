@@ -199,7 +199,7 @@ function uyeler_gorunum(array $rows): array
 {
     if (!$rows) return [];
     $id = array_map(fn($u) => (int) $u['id'], $rows); $u2 = array_combine($id, $rows); $er = array_fill_keys($id, []);
-    foreach (Wf::q('SELECT a.*, p.slug, p.name AS app_name FROM ' . ERISIM_SQL . ' a JOIN apps p ON p.id = a.app_id WHERE a.user_id IN (' . implode(',', $id) . ')')->fetchAll() as $e) $er[(int) $e['user_id']][] = ['appId' => (int) $e['app_id'], 'appName' => $e['app_name']] + erisim_gorunum($u2[(int) $e['user_id']], ['slug' => $e['slug']], $e);
+    foreach (Wf::q('SELECT a.*, p.slug, p.name AS app_name FROM ' . ERISIM_SQL . ' a JOIN apps p ON p.id = a.app_id WHERE a.user_id IN (' . implode(',', $id) . ')')->fetchAll() as $e) $er[(int) $e['user_id']][] = ['appId' => (int) $e['app_id'], 'appName' => $e['app_name']] + erisim_gorunum($u2[(int) $e['user_id']], ['slug' => $e['slug']], $e) + brans_eki((int) $e['user_id'], (int) $e['app_id']);
     $test = test_olanlar($id);
     return array_map(fn($u) => uye_gorunum($u) + ['test' => in_array((int) $u['id'], $test, true), 'access' => $er[(int) $u['id']], 'lastLogin' => ms($u['last_login'])], $rows);
 }
@@ -321,7 +321,7 @@ function uc_y_lisanslar(): never
     $ay = erisim_ayrintisi(array_map(fn($r) => [$r['user_id'], $r['app_id']], $rows), yetkili($ben, 'odeme')); $test = test_olanlar(array_column($rows, 'user_id'));
     if ($disa) iz('lic.export', '', null, count($rows) . ' satır');
     yanit(['counts' => $say, 'total' => $say[$don], 'pageSize' => SAYFA_BOYU, 'rows' => array_map(fn($r) => ['memberId' => (int) $r['user_id'], 'name' => $r['name'], 'email' => $r['email'], 'phone' => $r['phone'], 'club' => $r['club'], 'city' => $r['city'], 'role' => $r['role'], 'appId' => (int) $r['app_id'], 'app' => $r['app_name'], 'plan' => $r['plan'], 'source' => $r['source'], 'state' => durum_hesapla($r, $r),
-        'licEnd' => ms($r['lic_end']), 'trialEnd' => ms($r['trial_end']), 'lastLogin' => ms($r['last_login']), 'maxDevices' => (int) $r['max_devices'], 'test' => in_array((int) $r['user_id'], $test, true)] + $ay[$r['user_id'] . '-' . $r['app_id']], $rows)]);
+        'licEnd' => ms($r['lic_end']), 'trialEnd' => ms($r['trial_end']), 'lastLogin' => ms($r['last_login']), 'maxDevices' => (int) $r['max_devices'], 'test' => in_array((int) $r['user_id'], $test, true)] + brans_eki((int) $r['user_id'], (int) $r['app_id']) + $ay[$r['user_id'] . '-' . $r['app_id']], $rows)]);
 }
 /** Seçilen lisansları aynı süreyle açar ya da uzatır. Play aboneliği ve süresiz lisans atlanır; ödeme yazılmaz. */
 function uc_y_lisans_toplu(): never
@@ -420,6 +420,8 @@ function uc_y_istatistik(): never
         foreach ($r['apps'] as &$a) { $a['newTrials'] = (int) ($yeni[$a['id']]['t'] ?? 0); $a['newLicences'] = (int) ($yeni[$a['id']]['l'] ?? 0); } unset($a);
         // Uygulama başına son 12 haftanın yeni üyeleri (son öge bu hafta); merkezdeki küçük eğriler için
         $hafta = []; foreach (Wf::q("SELECT k.app_id, FLOOR(DATEDIFF(DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 3 HOUR)), DATE(DATE_ADD(k.z, INTERVAL 3 HOUR))) / 7) AS h, COUNT(*) AS n FROM (SELECT e.app_id, MIN(e.at) AS z FROM events e JOIN users u ON u.id = e.user_id WHERE e.app_id IS NOT NULL AND u.blocked = 0$t GROUP BY e.app_id, e.user_id) k GROUP BY k.app_id, h HAVING h BETWEEN 0 AND 11")->fetchAll() as $x) $hafta[(int) $x['app_id']][11 - (int) $x['h']] = (int) $x['n'];
+        $bek = brans_bekleyen(); foreach ($r['apps'] as &$a) if (brans_urunu($a['id'])) $a['waiting'] = (int) ($bek[$a['id']] ?? 0);
+        unset($a);
         foreach ($r['apps'] as &$a) $a['weeks'] = array_map(fn($i) => $hafta[$a['id']][$i] ?? 0, range(0, 11));
         unset($a);
         if ($uyg) $r['plans'] = array_map('intval', Wf::q("SELECT COALESCE(a.plan, 'custom'), COUNT(*) FROM " . ERISIM_SQL . " a JOIN users u ON u.id = a.user_id WHERE a.app_id = ? AND u.blocked = 0 AND $lis$t GROUP BY 1", [$uyg])->fetchAll(PDO::FETCH_KEY_PAIR)) ?: new stdClass();

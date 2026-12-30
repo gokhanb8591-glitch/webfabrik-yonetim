@@ -11,6 +11,7 @@ require __DIR__ . '/src/btt_ekip.php';
 require __DIR__ . '/src/site.php';
 require __DIR__ . '/src/yonetim.php';
 require __DIR__ . '/src/lisans.php';
+require __DIR__ . '/src/brans.php';
 require __DIR__ . '/src/play.php';
 
 Wf::$metin = require __DIR__ . '/src/metin.php';
@@ -189,6 +190,11 @@ $rotalar = [
     // Web sitesi lisansları: alan adına bağlı anahtar (src/lisans.php)
     ['POST', '#^/v1/admin/members/(\d+)/site-key$#', 'uc_y_site_anahtari'],
     ['POST', '#^/v1/site-licence/check$#', 'uc_site_lisansi'],
+    // Branş bazlı lisans (src/brans.php)
+    ['PUT', '#^/v1/admin/members/(\d+)/branches$#', 'uc_y_brans'],
+    ['GET', '#^/v1/admin/apps/(\d+)/clubs$#', 'uc_y_kulupler'],
+    ['POST', '#^/v1/admin/apps/(\d+)/club-key$#', 'uc_y_kulup_anahtari'],
+    ['POST', '#^/v1/apps/([a-z0-9-]+)/clubs/sync$#', 'uc_kulup_esitle'],
     ['GET', '#^/v1/admin/payments$#', 'uc_y_odemeler'],
     ['POST', '#^/v1/admin/payments$#', 'uc_y_odeme_ekle'],
     ['DELETE', '#^/v1/admin/payments/(\d+)$#', 'uc_y_odeme_sil'],

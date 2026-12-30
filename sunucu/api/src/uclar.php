@@ -115,8 +115,9 @@ function uye_sil(int $id): void
 {
     // Önce uygulama verisi: silinemezse hata döner ve hesap kalır; böylece "silindi" denip sunucuda veri bırakılmaz.
     if (Btt::var()) { btt_ekip_sil($id); btt_sil($id); }
-    giris_kur(); yonetim_kur(); lisans_kur();
+    giris_kur(); yonetim_kur(); lisans_kur(); brans_kur();
     foreach (['sessions', 'codes', 'access', 'play_purchases', 'apple_logins', 'admin_roles', 'member_notes', 'user_flags', 'site_keys'] as $t) Wf::q("DELETE FROM $t WHERE user_id = ?", [$id]);
+    brans_ayir('user_id = ?', [$id]);
     foreach (['events', 'payments'] as $t) Wf::q("UPDATE $t SET user_id = NULL WHERE user_id = ?", [$id]);
     Wf::q('DELETE FROM users WHERE id = ?', [$id]);
     hareket('delete', null, null);
@@ -182,7 +183,7 @@ function uc_y_ozet(): never
 function uc_y_uygulamalar(): never
 {
     yonetici_sart();
-    yanit(['apps' => array_map(fn($a) => uygulama_gorunum($a, true), Wf::q('SELECT * FROM apps ORDER BY name')->fetchAll())]);
+    yanit(['apps' => array_map(fn($a) => uygulama_gorunum($a, true), Wf::q('SELECT * FROM apps ORDER BY name')->fetchAll()), 'branchNames' => BRANSLAR]);
 }
 function uygulama_alanlari(): array
 {
@@ -200,7 +201,7 @@ function uc_y_uygulama_ekle(): never
     if (!preg_match('/^[a-z][a-z0-9-]{1,38}$/', $slug)) throw new Hata('hata.alan', 400, ['slug']);
     if (Wf::q('SELECT id FROM apps WHERE slug = ?', [$slug])->fetch()) throw new Hata('hata.kisa_ad_kayitli', 409);
     Wf::q('INSERT INTO apps (name, package, play_url, ios_url, trial_hours, prices, max_devices, min_version, slug, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...uygulama_alanlari(), $slug, simdi()]);
-    site_urunu_yaz((int) uygulama_bul($slug)['id']);
+    site_urunu_yaz((int) uygulama_bul($slug)['id']); brans_urunu_yaz((int) uygulama_bul($slug)['id']);
     iz('app.add', 'app', (int) uygulama_bul($slug)['id'], $slug);
     yanit(['app' => uygulama_gorunum(uygulama_bul($slug), true)], 201);
 }
@@ -210,15 +211,15 @@ function uc_y_uygulama_guncelle(int $id): never
     $a = Wf::q('SELECT * FROM apps WHERE id = ?', [$id])->fetch();
     if (!$a) throw new Hata('hata.uygulama', 404);
     Wf::q('UPDATE apps SET name = ?, package = ?, play_url = ?, ios_url = ?, trial_hours = ?, prices = ?, max_devices = ?, min_version = ? WHERE id = ?', [...uygulama_alanlari(), $id]);
-    site_urunu_yaz($id);
+    site_urunu_yaz($id); brans_urunu_yaz($id);
     iz('app.edit', 'app', $id);
     yanit(['app' => uygulama_gorunum(uygulama_bul($a['slug']), true)]);
 }
 function uc_y_uygulama_sil(int $id): never
 {
-    yonetici_sart('uygulama'); lisans_kur();
+    yonetici_sart('uygulama'); lisans_kur(); brans_kur();
     $slug = (string) Wf::q('SELECT slug FROM apps WHERE id = ?', [$id])->fetchColumn();
-    foreach (['access', 'trial_devices', 'play_purchases', 'site_keys', 'site_apps'] as $t) Wf::q("DELETE FROM $t WHERE app_id = ?", [$id]);
+    foreach (['access', 'trial_devices', 'play_purchases', 'site_keys', 'site_apps', 'branch_clubs', 'branch_apps'] as $t) Wf::q("DELETE FROM $t WHERE app_id = ?", [$id]);
     Wf::q('DELETE FROM apps WHERE id = ?', [$id]);
     iz('app.delete', 'app', $id, $slug);
     yanit();
@@ -253,10 +254,12 @@ function lisans_ver(array $ben, array $u, array $a, array $g): void
     }
     $odeme = !empty($g['payment']) ? odeme_alanlari($g['payment']) : null;
     if ($odeme && !yetkili($ben, 'odeme')) throw new Hata('hata.yetki', 403);
+    $brans = brans_al($id, (int) $a['id'], $g);
     Wf::q('INSERT INTO access (user_id, app_id, lic_end, plan, source, updated) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE lic_end = VALUES(lic_end), plan = VALUES(plan), source = VALUES(source), updated = VALUES(updated)', [$id, $a['id'], $bitis, $plan, 'manual', simdi()]);
     hareket($suruyor ? 'extend' : 'grant', $id, (int) $a['id'], $plan);
     if ($odeme) odeme_yaz($odeme, $id, (int) $a['id'], $plan, (int) $ben['id']);
     iz($suruyor ? 'lic.extend' : 'lic.grant', 'member', $id, $a['name'] . ($plan === 'life' ? ', süresiz' : ', bitiş ' . gmdate('d.m.Y', strtotime($bitis . ' UTC') + 10800)));
+    if ($brans) brans_yaz($id, $a, $brans);
 }
 function uc_y_lisans(int $id): never
 {
