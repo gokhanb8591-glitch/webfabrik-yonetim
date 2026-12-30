@@ -34,26 +34,27 @@ function brans_katalogu(int $uygId): array { return json_decode(brans_uygulamala
 function brans_adi(int $uygId, string $kod): string { return brans_katalogu($uygId)[$kod] ?? BRANSLAR[$kod] ?? $kod; }
 function brans_kodu_mu(mixed $k): bool { return is_string($k) && preg_match('/^[a-z][a-z0-9_-]{0,39}$/', $k) === 1; }
 
-/** Fiyatlar: { "*": { plan: [branş, sporcu, veli, hoca] }, branş: {...} }. İlki branş ücreti, ötekiler kişi başı ücrettir. "*" bütün branşlar içindir; branşta boş (null) bırakılan yerde o geçerlidir. */
-function brans_fiyat_al(mixed $g): array
+/** Paket ayarı, bütün branşlar için tektir: branş paketi (aylık fiyat ve içindeki kişi sayıları), ek paket (aylık fiyat ve eklediği sayılar), yıllık ödemede kaç ayın ücreti alınacağı. Hepsi panelden girilir, null girilmemiş demektir.
+ * Lisans verilirken sayılar ve aylık ücret kulübün kaydına yazılır; ayar sonradan değişince var olan lisansların hakkı ve ücreti değişmez. */
+function brans_paket_al(mixed $g): array
 {
-    $r = [];
-    foreach (is_array($g) ? $g : [] as $b => $planlar) {
-        if ($b !== '*' && !brans_kodu_mu($b) || !is_array($planlar)) continue;
-        foreach ($planlar as $p => $f) {
-            if (!isset(PLANLAR[$p]) || !is_array($f)) continue;
-            $f = array_map(fn($i) => is_numeric($f[$i] ?? null) && $f[$i] >= 0 && $f[$i] <= 100000000 ? (int) $f[$i] : null, range(0, 3));
-            if (array_filter($f, fn($x) => $x !== null)) $r[$b][$p] = $f;
-        }
-    }
-    return $r;
+    $g = is_array($g) ? $g : []; $n = fn($x, $ust, $alt = 0) => is_int($x) && $x >= $alt && $x <= $ust ? $x : null; $r = [];
+    foreach (['base', 'extra'] as $k) { $x = is_array($g[$k] ?? null) ? $g[$k] : []; $r[$k] = ['price' => $n($x['price'] ?? null, 100000000)]; foreach (BRANS_ROLLER as $rol => $_) $r[$k][$rol] = $n($x[$rol] ?? null, BRANS_EN_KISI); }
+    return $r + ['yearMonths' => $n($g['yearMonths'] ?? null, 12, 1)];
+}
+/** Paketin %90'ı dolunca "dolmak üzere" (1), sınıra gelince "doldu" (2). */
+function brans_doluluk(array $b, array $kul): int
+{
+    $d = 0;
+    foreach ($b as $kod => $x) foreach (BRANS_ROLLER as $r => $_) { $s = $x[$r] ?? null; $n = (int) ($kul[$kod][$r] ?? 0); if ($s !== null && $n > 0) $d = max($d, $n >= $s ? 2 : ($n >= $s * .9 ? 1 : 0)); }
+    return $d;
 }
 /** Telefondaki yönetim uygulaması bu alanları göndermez; gönderilmeyince işaret ve fiyatlar değişmez. İşaret kaldırılınca fiyat ve kulüp kayıtları silinmez. */
 function brans_urunu_yaz(int $uygId): void
 {
     brans_kur(); $g = govde();
     if (array_key_exists('branched', $g)) Wf::q(!empty($g['branched']) ? "INSERT INTO branch_apps (app_id, prices) VALUES (?, '{}') ON DUPLICATE KEY UPDATE active = 1" : 'UPDATE branch_apps SET active = 0 WHERE app_id = ?', [$uygId]);
-    if (array_key_exists('branchPrices', $g)) Wf::q('UPDATE branch_apps SET prices = ? WHERE app_id = ?', [json_encode(brans_fiyat_al($g['branchPrices']) ?: new stdClass()), $uygId]);
+    if (array_key_exists('branchPackage', $g)) Wf::q('UPDATE branch_apps SET prices = ? WHERE app_id = ?', [json_encode(brans_paket_al($g['branchPackage'])), $uygId]);
     brans_uygulamalari(true);
 }
 /** Yalnız yöneticiye giden uygulama bilgisi. */
@@ -61,7 +62,7 @@ function brans_uyg_gorunum(int $uygId): array
 {
     $u = brans_uygulamalari()[$uygId] ?? null;
     if (!$u) return ['branched' => false];
-    return ['branched' => true, 'branchPrices' => json_decode($u['prices'], true) ?: new stdClass(), 'branchNames' => brans_katalogu($uygId), 'clubKeyAt' => ms($u['key_at'])];
+    return ['branched' => true, 'branchPackage' => brans_paket_al(json_decode($u['prices'], true)), 'branchNames' => brans_katalogu($uygId), 'clubKeyAt' => ms($u['key_at'])];
 }
 /** Kulüp sunucusunun anahtarını üretir. Anahtar yalnız bir kez gösterilir, veritabanında özeti durur; yenisi üretilince eskisi geçersizdir. */
 function uc_y_kulup_anahtari(int $id): never
@@ -88,7 +89,7 @@ function brans_listesi(?array $k): ?array
     $b = $k ? json_decode($k['branches'] ?? '', true) : null;
     if (!$b) return null;
     $kod = array_unique([...array_intersect(array_keys(brans_katalogu((int) $k['app_id'])), array_keys($b)), ...array_keys($b)]);
-    return array_values(array_map(fn($x) => ['key' => (string) $x, 'name' => brans_adi((int) $k['app_id'], (string) $x)] + $b[$x], $kod));
+    return array_values(array_map(fn($x) => ['key' => (string) $x, 'name' => brans_adi((int) $k['app_id'], (string) $x)] + $b[$x] + ['extra' => 0, 'monthly' => null], $kod));
 }
 /** Yönetici ekranlarındaki erişim bilgisine eklenir. Branş bazlı olmayan uygulamada hiçbir şey eklemez. */
 function brans_eki(int $uyeId, int $uygId): array
@@ -113,6 +114,11 @@ function brans_al(int $uyeId, int $uygId, array $g): ?array
                 if ($n !== null && (!is_int($n) || $n < 0 || $n > BRANS_EN_KISI)) throw new Hata('hata.brans_sayi', 400, [brans_adi($uygId, $a), $ad]);
                 $b[$a][$r] = $n;
             }
+            foreach (['extra' => 1000, 'monthly' => 100000000] as $r => $ust) {
+                $n = array_key_exists($r, $x) ? $x[$r] : $eski[$a][$r] ?? null;
+                if ($n !== null && (!is_int($n) || $n < 0 || $n > $ust)) throw new Hata('hata.brans_sayi', 400, [brans_adi($uygId, $a), $r === 'extra' ? 'ek paket' : 'aylık ücret']);
+                $b[$a][$r] = $r === 'extra' ? (int) $n : $n;
+            }
         }
         if (!$b) throw new Hata('hata.brans');
     }
@@ -135,7 +141,7 @@ function brans_yaz(int $uyeId, array $uyg, array $v): void
     if ($k && $k['code'] !== $kod && ($k['seen'] || ($kod !== null && Wf::q('SELECT 1 FROM branch_clubs WHERE app_id = ? AND code = ?', [$aid, $kod])->fetch()))) { brans_ayir('id = ?', [$k['id']]); $k = null; }
     if ($k) Wf::q('UPDATE branch_clubs SET code = ?, branches = ?, updated = ? WHERE id = ?', [$kod, $bj, $s, $k['id']]);
     else Wf::q('INSERT INTO branch_clubs (app_id, code, user_id, branches, created, updated) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), branches = VALUES(branches), updated = VALUES(updated)', [$aid, $kod, $uyeId, $bj, $s, $s]);
-    $yaz = fn($x) => $x['name'] . ' (' . implode(', ', array_map(fn($r, $ad) => ($x[$r] ?? 'sınırsız') . " $ad", array_keys(BRANS_ROLLER), BRANS_ROLLER)) . ')';
+    $yaz = fn($x) => $x['name'] . ' (' . implode(', ', array_map(fn($r, $ad) => ($x[$r] ?? 'sınırsız') . " $ad", array_keys(BRANS_ROLLER), BRANS_ROLLER)) . ($x['extra'] ? ", {$x['extra']} ek paket" : '') . ($x['monthly'] !== null ? ", ayda {$x['monthly']} TL" : '') . ')';
     iz('lic.branch', 'member', $uyeId, ($kod ? "$kod: " : '') . implode(', ', array_map($yaz, brans_listesi(brans_kaydi($uyeId, $aid, true)) ?? [])));
 }
 /** Süreye dokunmadan branşları, kişi sınırlarını ve kulüp kodunu değiştirir. */
@@ -145,6 +151,22 @@ function uc_y_brans(int $id): never
     if (!$v) throw new Hata('hata.brans');
     brans_yaz($id, $a, $v);
     yanit(['access' => brans_eki($id, (int) $a['id'])]);
+}
+/** Bir branşa ek paket ekler: haklar ve aylık ücret, o günkü ek paket ayarı kadar artar. Süre değişmez. Sınırsız rol sınırsız kalır. */
+function uc_y_ek_paket(int $id): never
+{
+    $ben = yonetici_sart('lisans'); uye_bul($id); $g = govde(); $a = uygulama_id_al(); $aid = (int) $a['id'];
+    if (!brans_urunu($aid)) throw new Hata('hata.brans_urunu');
+    $odeme = !empty($g['payment']) ? odeme_alanlari($g['payment']) : null; if ($odeme && !yetkili($ben, 'odeme')) throw new Hata('hata.yetki', 403);
+    $e = brans_paket_al(json_decode(brans_uygulamalari()[$aid]['prices'], true))['extra']; if (!array_filter(array_intersect_key($e, BRANS_ROLLER))) throw new Hata('hata.ek_paket');
+    $k = brans_kaydi($id, $aid); $b = json_decode($k['branches'] ?? '', true) ?: []; $kod = is_string($g['key'] ?? null) ? $g['key'] : ''; $n = $g['count'] ?? null;
+    if (!isset($b[$kod])) throw new Hata('hata.brans');
+    if (!is_int($n) || $n < 1 || $n > 100) throw new Hata('hata.brans_sayi', 400, [brans_adi($aid, $kod), 'ek paket']);
+    foreach (BRANS_ROLLER as $r => $_) if ($b[$kod][$r] !== null) $b[$kod][$r] = min(BRANS_EN_KISI, $b[$kod][$r] + $n * (int) $e[$r]);
+    $b[$kod]['extra'] = ($b[$kod]['extra'] ?? 0) + $n; if (($b[$kod]['monthly'] ?? null) !== null) $b[$kod]['monthly'] += $n * (int) $e['price'];
+    brans_yaz($id, $a, [$k['code'], $b]);
+    if ($odeme) odeme_yaz($odeme, $id, $aid, null, (int) $ben['id']);
+    yanit(['access' => brans_eki($id, $aid)]);
 }
 /** Uygulamanın bütün kulüpleri: önce lisans bekleyenler. */
 function uc_y_kulupler(int $id): never
@@ -156,6 +178,15 @@ function uc_y_kulupler(int $id): never
 }
 /** Uygulama başına lisans bekleyen kulüp sayısı; merkezdeki uyarı için. */
 function brans_bekleyen(): array { brans_kur(); return Wf::q('SELECT app_id, COUNT(*) FROM branch_clubs WHERE user_id IS NULL AND branches IS NULL GROUP BY app_id')->fetchAll(PDO::FETCH_KEY_PAIR); }
+
+/** Uygulama başına, lisansı süren kulüplerden sınırı dolan ya da dolmak üzere olanların sayısı. */
+function brans_dolan(): array
+{
+    brans_kur(); $r = [];
+    foreach (Wf::q('SELECT b.app_id, b.branches, b.used FROM branch_clubs b JOIN ' . ERISIM_SQL . ' x ON x.user_id = b.user_id AND x.app_id = b.app_id JOIN users u ON u.id = b.user_id AND u.blocked = 0 WHERE b.branches IS NOT NULL AND b.used IS NOT NULL AND (x.lic_end > ? OR x.trial_end > ?)', [simdi(), simdi()])->fetchAll() as $k)
+        if (brans_doluluk(json_decode($k['branches'], true) ?: [], json_decode($k['used'], true) ?: [])) $r[$k['app_id']] = ($r[$k['app_id']] ?? 0) + 1;
+    return $r;
+}
 
 // ---------- Kulüp sunucusu ----------
 /** Adresteki kısa ad değil anahtar belirleyicidir; uygulama panelde başka kısa adla açılmış olsa da çalışır.

@@ -1,5 +1,5 @@
 /* Üyelik ekranları: üyeler, üye ayrıntısı ve lisanslar. Hepsi seçili uygulamaya (st.uyg) uyar. Sunucu tarafı: sunucu/api/src/yonetim.php */
-import { bransKarti, bransDuzenle, bransOzet, bransMetin } from './brans.js';
+import { bransKarti, bransDuzenle, ekPaket, bransOzet, bransMetin } from './brans.js';
 import { st, yetkim, $, $$, h, yaz, ik, an, gun, kalan, tl, PLAN, rozet, api, bildir, hata, is, sor, wa, boyut, sr, baslik, sayilar, tablo, sayfala, grafik, egri, gunAy, ayYil, geciktir, csv, formPenceresi, pencere, girdi, uygSimge, kisi, suzgec, yerim, hatirlat } from './cekirdek.js';
 import { ad, telno, bugun, secim, sekme, sayfaBagla, uygSec, PLANAD, HAREKET, hareketSatiri, lisans, siteAnahtari, anahtarBagla, odemeSatiri, odemeSil, odemeEkle } from './yonetim.js';
 
@@ -97,7 +97,7 @@ async function uye(ic, id) {
       ${(duz || yetkim('uye_sil')) && h`<section class="kart"><h2>Hesap işlemleri</h2><div class="dgl dk">${duz && !u.blocked && h`<button type="button" class="dg" data-kod>Şifre belirleme kodu gönder</button>`}${st.ben.super && !u.emailVerified && !u.admin && h`<button type="button" class="dg" data-dog>E-postasını doğrulanmış say</button>`}${yetkim('uye') && h`<button type="button" class="dg" data-tsh>${u.test ? 'Test hesabı değil' : 'Test hesabı olarak ayır'}</button>`}${!u.admin && h`${yetkim('uye') && h`<button type="button" class="dg" data-eng>${u.blocked ? 'Engeli kaldır' : 'Üyeyi engelle'}</button>`}${yetkim('uye_sil') && h`<button type="button" class="dg sil" data-sil>Hesabı sil</button>`}`}</div>${u.admin && h`<p class="yok">Bu kişi yönetici. Engellemek ya da silmek için önce yöneticilikten çıkar.</p>`}</section>`}</div></div>`);
   const bag = (s, f) => { const b = $(s, ic); if (b) is(b, f); };
   apps.forEach(a => { const k = $(`[data-a="${a.id}"]`, ic), e = u.access.find(x => x.appId === a.id); if (!k || !$('[data-lis]', k)) return;
-    $('[data-lis]', k).onclick = () => lisans(u, a, e, yenile); if ($('[data-brd]', k)) $('[data-brd]', k).onclick = () => bransDuzenle(u, a, e, yenile);
+    $('[data-lis]', k).onclick = () => lisans(u, a, e, yenile); if ($('[data-brd]', k)) $('[data-brd]', k).onclick = () => bransDuzenle(u, a, e, yenile); if ($('[data-ekp]', k)) $('[data-ekp]', k).onclick = () => ekPaket(u, a, e, yenile);
     if (a.site) anahtarBagla(k, u, a, r.siteKeys.find(x => x.appId === a.id), yenile);
     if ($('[data-ipt]', k)) is($('[data-ipt]', k), async () => { if (!await sor('Lisans iptal edilsin mi?', a.site ? `${ad(u)} için sitenin paneli 15 gün sonra kilitlenir. Site ziyaretçilere açık kalır.` : `${ad(u)} için ${a.name} hemen kilitlenir.`, 'İptal et')) return; await api('POST', yol + '/revoke', { appId: a.id }); await yenile('Lisans iptal edildi'); });
     if ($('[data-den]', k)) is($('[data-den]', k), async () => { if (!await sor('Deneme verilsin mi?', `${ad(u)}, ${a.name} uygulamasını ${a.trialHours % 24 ? a.trialHours + ' saat' : a.trialHours / 24 + ' gün'} ücretsiz kullanır.`, 'Deneme ver', false)) return; await api('POST', yol + '/trial', { appId: a.id }); await yenile('Deneme başladı'); }); });

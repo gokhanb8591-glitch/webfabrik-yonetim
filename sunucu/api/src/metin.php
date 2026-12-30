@@ -54,6 +54,7 @@ return [
     'hata.alan' => 'Eksik ya da hatalı bilgi: {0}',
     'hata.brans_urunu' => 'Bu uygulama branş bazlı lisans olarak işaretli değil. Uygulamanın Fiyat ve ayarlar ekranından işaretle.',
     'hata.brans' => 'En az bir branş seç.',
+    'hata.ek_paket' => 'Önce Fiyat ve ayarlar bölümünden ek pakette kaç kişi olduğunu gir.',
     'hata.brans_sayi' => '{0} için {1} sayısı hatalı.',
     'hata.kulup_anahtari' => 'Sunucu anahtarı geçersiz.',
     'hata.kulup_kodu' => 'Kulüp kodunda yalnız küçük harf, rakam ve tire olabilir, en az 3 karakter.',

@@ -420,7 +420,7 @@ function uc_y_istatistik(): never
         foreach ($r['apps'] as &$a) { $a['newTrials'] = (int) ($yeni[$a['id']]['t'] ?? 0); $a['newLicences'] = (int) ($yeni[$a['id']]['l'] ?? 0); } unset($a);
         // Uygulama başına son 12 haftanın yeni üyeleri (son öge bu hafta); merkezdeki küçük eğriler için
         $hafta = []; foreach (Wf::q("SELECT k.app_id, FLOOR(DATEDIFF(DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 3 HOUR)), DATE(DATE_ADD(k.z, INTERVAL 3 HOUR))) / 7) AS h, COUNT(*) AS n FROM (SELECT e.app_id, MIN(e.at) AS z FROM events e JOIN users u ON u.id = e.user_id WHERE e.app_id IS NOT NULL AND u.blocked = 0$t GROUP BY e.app_id, e.user_id) k GROUP BY k.app_id, h HAVING h BETWEEN 0 AND 11")->fetchAll() as $x) $hafta[(int) $x['app_id']][11 - (int) $x['h']] = (int) $x['n'];
-        $bek = brans_bekleyen(); foreach ($r['apps'] as &$a) if (brans_urunu($a['id'])) $a['waiting'] = (int) ($bek[$a['id']] ?? 0);
+        $bek = brans_bekleyen(); $dol = brans_dolan(); foreach ($r['apps'] as &$a) if (brans_urunu($a['id'])) $a += ['waiting' => (int) ($bek[$a['id']] ?? 0), 'full' => (int) ($dol[$a['id']] ?? 0)];
         unset($a);
         foreach ($r['apps'] as &$a) $a['weeks'] = array_map(fn($i) => $hafta[$a['id']][$i] ?? 0, range(0, 11));
         unset($a);

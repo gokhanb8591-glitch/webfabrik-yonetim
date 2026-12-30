@@ -192,6 +192,7 @@ $rotalar = [
     ['POST', '#^/v1/site-licence/check$#', 'uc_site_lisansi'],
     // Branş bazlı lisans (src/brans.php)
     ['PUT', '#^/v1/admin/members/(\d+)/branches$#', 'uc_y_brans'],
+    ['POST', '#^/v1/admin/members/(\d+)/extra$#', 'uc_y_ek_paket'],
     ['GET', '#^/v1/admin/apps/(\d+)/clubs$#', 'uc_y_kulupler'],
     ['POST', '#^/v1/admin/apps/(\d+)/club-key$#', 'uc_y_kulup_anahtari'],
     ['POST', '#^/v1/apps/([a-z0-9-]+)/clubs/sync$#', 'uc_kulup_esitle'],
