@@ -36,7 +36,7 @@ const SAYFA = { cozumler: '/cozumler/', uygulamalar: '/uygulamalar/', genel: '/i
 let D = null;       // düzenlenen bölümün kopyası: { k, v }
 export async function siteEkrani(ic, [k, sira]) {
   st.S ||= await api('GET', '/admin/site');
-  if (!k || !st.S.schema[k]) { D = null; return yaz(ic, h`${ustBaslik('Site içeriği', 'Sitede görünen yazılar, fotoğraflar ve listeler. Kaydedince hemen yayına girer.', h`<a class="dg" href="/" target="_blank" rel="noopener">${ik('dis')}Siteyi aç</a>`, siteMenu('site'))}<ul class="bolum">${Object.entries(st.S.schema).map(([b, s]) => h`<li><a href="#site/${b}"><strong>${s.ad}</strong><span>${s.ipucu}</span></a></li>`)}</ul>`); }
+  if (!k || !st.S.schema[k]) { D = null; return yaz(ic, h`${ustBaslik('Site içeriği', 'Sitede görünen yazılar, fotoğraflar ve listeler. Kaydedince hemen yayına girer.', h`<a class="dg" href="/" target="_blank" rel="noopener">${ik('dis')}Siteyi aç</a>`, siteMenu('site'))}<ul class="bolum">${Object.entries(st.S.schema).map(([b, s]) => h`<li><a href="#site/${b}"><i class="bi">${ik({ genel: 'posta', anasayfa: 'ozet', cozumler: 'site', uygulamalar: 'uyg', projeler: 'foto', sss: 'mesaj', sayfalar: 'klasor' }[b] || 'dunya')}</i><strong>${s.ad}</strong><span>${s.ipucu}</span></a></li>`)}</ul>`); }
   if (!D || D.k !== k || !st.kirli) D = { k, v: structuredClone(st.S.content[k]) };
   const sema = st.S.schema[k], ana = sema.alanlar.liste, L = D.v.liste;
   let apps = []; if (k === 'uygulamalar') apps = (await api('GET', '/admin/apps')).apps;
